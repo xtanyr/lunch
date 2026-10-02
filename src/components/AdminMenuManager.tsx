@@ -127,27 +127,29 @@ const AdminMenuManager: React.FC<AdminMenuManagerProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h2 className="text-xl font-semibold text-gray-900">Управление блюдами</h2>
+    <div className="min-w-0 space-y-6 bg-[var(--color-card-bg)] text-[var(--color-text)]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
+        <h2 className="text-xl font-semibold">Управление блюдами</h2>
         <Button onClick={handleAdd} variant="primary">
           Добавить блюдо
         </Button>
       </div>
 
       {/* Filters */}
-      <div className="flex gap-4 items-center">
-        <div className="flex-1">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <div className="w-full min-w-0 sm:flex-1">
           <Input
             id="search"
+            label="Поиск блюда"
             placeholder="Поиск по названию или составу..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <div className="w-48">
+        <div className="w-full sm:w-48 sm:shrink-0">
           <Select
             id="category-filter"
+            label="Категория"
             value={filterCategory}
             onChange={setFilterCategory}
             options={filterOptions}
@@ -157,8 +159,8 @@ const AdminMenuManager: React.FC<AdminMenuManagerProps> = ({
 
       {/* Edit Form */}
       {editingItem && (
-        <div className="bg-gray-50 p-6 rounded-lg border">
-          <h3 className="text-lg font-medium text-gray-900 mb-4">
+        <div className="bg-[var(--color-background)] p-4 sm:p-6 rounded-lg border border-[var(--color-border)]">
+          <h3 className="text-lg font-medium mb-4">
             {showAddForm ? 'Добавить блюдо' : 'Редактировать блюдо'}
           </h3>
           
@@ -245,38 +247,38 @@ const AdminMenuManager: React.FC<AdminMenuManagerProps> = ({
             </div>
             
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <div className="block text-sm font-medium mb-2">
                 Доступные гарниры
-              </label>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
                 {sideDishes.map(side => (
-                  <label key={side.id} className="flex items-center">
+                  <label key={side.id} className="flex min-w-0 items-start">
                     <input
                       type="checkbox"
                       checked={editingItem.availableSideIds?.includes(side.id) || false}
                       onChange={() => handleSideDishToggle(side.id)}
-                      className="rounded border-gray-300 text-[#ff4139] focus:ring-[#ff4139]"
+                      className="mt-1 shrink-0 rounded border-[var(--color-border)] accent-[var(--color-primary)]"
                     />
-                    <span className="ml-2 text-sm text-gray-700">{side.name}</span>
+                    <span className="min-w-0 ml-2 text-sm break-words">{side.name}</span>
                   </label>
                 ))}
               </div>
             </div>
             
             <div className="md:col-span-2">
-              <label className="flex items-center">
+              <label className="flex items-start">
                 <input
                   type="checkbox"
                   checked={editingItem.isActive !== false}
                   onChange={(e) => handleInputChange('isActive', e.target.checked)}
-                  className="rounded border-gray-300 text-[#ff4139] focus:ring-[#ff4139]"
+                  className="mt-1 shrink-0 rounded border-[var(--color-border)] accent-[var(--color-primary)]"
                 />
-                <span className="ml-2 text-sm text-gray-700">Активно (доступно для заказа)</span>
+                <span className="ml-2 text-sm">Активно (доступно для заказа)</span>
               </label>
             </div>
           </div>
           
-          <div className="flex gap-3 mt-6">
+          <div className="flex flex-wrap gap-3 mt-6">
             <Button onClick={handleSave} variant="primary">
               {showAddForm ? 'Добавить' : 'Сохранить'}
             </Button>
@@ -294,42 +296,42 @@ const AdminMenuManager: React.FC<AdminMenuManagerProps> = ({
       )}
 
       {/* Items List */}
-      <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+      <div className="min-w-0 bg-[var(--color-card-bg)] border border-[var(--color-border)] rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
+          <table className="min-w-full divide-y divide-[var(--color-border)]">
+            <thead className="bg-[var(--color-background)]">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wider">
                   Название
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wider">
                   Категория
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wider">
                   Цена
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wider">
                   Статус
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wider">
                   Действия
                 </th>
               </tr>
             </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
+            <tbody className="bg-[var(--color-card-bg)] divide-y divide-[var(--color-border)]">
               {filteredItems.map((item) => (
-                <tr key={item.id} className="hover:bg-gray-50">
+                <tr key={item.id} className="hover:bg-[var(--color-background)]">
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm font-medium text-gray-900">{item.name}</div>
+                    <div className="text-sm font-medium">{item.name}</div>
                     {item.composition && (
-                      <div className="text-sm text-gray-500 truncate max-w-xs">{item.composition}</div>
+                      <div className="text-sm text-[var(--color-text-secondary)] truncate max-w-xs">{item.composition}</div>
                     )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="text-sm text-gray-900">{item.category}</span>
+                    <span className="text-sm">{item.category}</span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="text-sm text-gray-900">{item.price ? `${item.price} ₽` : '—'}</span>
+                    <span className="text-sm">{item.price ? `${item.price} ₽` : '—'}</span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
@@ -343,14 +345,16 @@ const AdminMenuManager: React.FC<AdminMenuManagerProps> = ({
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         onClick={() => handleEdit(item)}
-                        className="text-[#ff4139] hover:text-[#e0352f]"
+                        className="inline-flex min-h-[44px] items-center rounded px-3 py-2 text-[var(--color-text)] hover:bg-[var(--color-background)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
                       >
                         Редактировать
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleDelete(item)}
-                        className="text-red-600 hover:text-red-900"
+                        className="inline-flex min-h-[44px] items-center rounded bg-red-50 px-3 py-2 text-red-700 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600"
                       >
                         Удалить
                       </button>

@@ -1,0 +1,183 @@
+[
+  {
+    "route": "/",
+    "width": 320,
+    "viewport": 305,
+    "pageWidth": 305,
+    "overflow": []
+  },
+  {
+    "route": "/omsk",
+    "width": 320,
+    "viewport": 305,
+    "pageWidth": 356,
+    "overflow": [
+      {
+        "left": 16,
+        "right": 333.453125,
+        "tag": "DIV",
+        "text": "ОбедыАдмин← На главнуюMarch 7th",
+        "width": 317.453125
+      },
+      {
+        "left": 148.515625,
+        "right": 333.453125,
+        "tag": "DIV",
+        "text": "← На главнуюMarch 7th",
+        "width": 184.9375
+      },
+      {
+        "left": 219.953125,
+        "right": 333.453125,
+        "tag": "DIV",
+        "text": "March 7th",
+        "width": 113.5
+      }
+    ]
+  },
+  {
+    "route": "/spb",
+    "width": 320,
+    "viewport": 305,
+    "pageWidth": 356,
+    "overflow": [
+      {
+        "left": 16,
+        "right": 333.453125,
+        "tag": "DIV",
+        "text": "ОбедыАдмин← На главнуюMarch 7th",
+        "width": 317.453125
+      },
+      {
+        "left": 148.515625,
+        "right": 333.453125,
+        "tag": "DIV",
+        "text": "← На главнуюMarch 7th",
+        "width": 184.9375
+      },
+      {
+        "left": 219.953125,
+        "right": 333.453125,
+        "tag": "DIV",
+        "text": "March 7th",
+        "width": 113.5
+      }
+    ]
+  },
+  {
+    "route": "/samara",
+    "width": 320,
+    "viewport": 305,
+    "pageWidth": 305,
+    "overflow": [
+      {
+        "left": 58,
+        "right": 337.609375,
+        "tag": "DIV",
+        "text": "ТСТестовый сотрудник Александр АлександровичТестовый отдел снабжения и развития ",
+        "width": 279.609375
+      },
+      {
+        "left": 230.59375,
+        "right": 337.609375,
+        "tag": "SPAN",
+        "text": "Тестовый отдел снабжения и развития региональной сети",
+        "width": 107.015625
+      },
+      {
+        "left": 353.609375,
+        "right": 373.609375,
+        "tag": "DIV",
+        "text": "",
+        "width": 20
+      }
+    ]
+  },
+  {
+    "route": "/omsk/admin",
+    "width": 320,
+    "viewport": 305,
+    "pageWidth": 1029,
+    "overflow": [
+      {
+        "left": 197.40625,
+        "right": 310.5625,
+        "tag": "BUTTON",
+        "text": "Гарниры",
+        "width": 113.15625
+      },
+      {
+        "left": 310.5625,
+        "right": 406.921875,
+        "tag": "BUTTON",
+        "text": "Соусы",
+        "width": 96.359375
+      },
+      {
+        "left": 406.921875,
+        "right": 521.859375,
+        "tag": "BUTTON",
+        "text": "Выпечка",
+        "width": 114.9375
+      }
+    ]
+  },
+  {
+    "route": "/spb/admin",
+    "width": 320,
+    "viewport": 305,
+    "pageWidth": 465,
+    "overflow": [
+      {
+        "left": 234.671875,
+        "right": 339.28125,
+        "tag": "BUTTON",
+        "text": "Добавить 20 периодов",
+        "width": 104.609375
+      },
+      {
+        "left": 339.28125,
+        "right": 465.46875,
+        "tag": "BUTTON",
+        "text": "Пересобрать периоды",
+        "width": 126.1875
+      },
+      {
+        "left": 41,
+        "right": 571.4375,
+        "tag": "TABLE",
+        "text": "НазваниеКатегорияЦенаСтатусДействия",
+        "width": 530.4375
+      }
+    ]
+  },
+  {
+    "route": "/admin",
+    "width": 320,
+    "viewport": 320,
+    "pageWidth": 362,
+    "overflow": [
+      {
+        "left": 205.46875,
+        "right": 361.609375,
+        "tag": "DIV",
+        "text": "Город:ОмскСанкт-ПетербургСамараМоскваКазаньВыйти",
+        "width": 156.140625
+      },
+      {
+        "left": 295.109375,
+        "right": 361.609375,
+        "tag": "BUTTON",
+        "text": "Выйти",
+        "width": 66.5
+      },
+      {
+        "left": 261.84375,
+        "right": 388.390625,
+        "tag": "BUTTON",
+        "text": "Управление заказами",
+        "width": 126.546875
+      }
+    ]
+  }
+]

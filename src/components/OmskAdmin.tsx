@@ -21,6 +21,25 @@ interface WeekMenu {
   isActive: boolean;
 }
 
+const AdminField: React.FC<{ id: string; label: string; children: React.ReactNode }> = ({ id, label, children }) => (
+  <div className="min-w-0">
+    <label htmlFor={id} className="block text-sm font-medium mb-1">{label}</label>
+    {children}
+  </div>
+);
+
+const AdminInput: React.FC<React.InputHTMLAttributes<HTMLInputElement> & { id: string; label: string }> = ({ id, label, ...props }) => (
+  <AdminField id={id} label={label}>
+    <input {...props} id={id} />
+  </AdminField>
+);
+
+const AdminSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { id: string; label: string }> = ({ id, label, ...props }) => (
+  <AdminField id={id} label={label}>
+    <select {...props} id={id} />
+  </AdminField>
+);
+
 const OmskAdmin: React.FC = () => {
   const navigate = useNavigate();
   const { palette } = useTheme();
@@ -786,13 +805,13 @@ const OmskAdmin: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen flex flex-col"
+      className="min-h-screen min-w-0 flex flex-col"
       style={{ backgroundColor: palette.colors.background, color: palette.colors.text }}
     >
       {/* Header */}
       <header className="p-4 shadow-md" style={{ backgroundColor: '#1f2937' }}>
-        <div className="container mx-auto flex justify-between items-center">
-          <div className="flex items-center gap-4">
+        <div className="container mx-auto flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <button
               onClick={() => navigate('/omsk')}
               className="text-white hover:underline"
@@ -801,37 +820,38 @@ const OmskAdmin: React.FC = () => {
             </button>
             <h1 className="text-xl font-bold text-white">Админ Омск</h1>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <button
               onClick={handleLogout}
               className="text-white hover:underline text-sm"
             >
               Выйти
             </button>
-            <span style={{ color: palette.colors.primary, fontWeight: 'bold' }}>SQLite System</span>
           </div>
         </div>
       </header>
 
       {/* Tabs */}
-      <div className="flex border-b" style={{ borderColor: palette.colors.border }}>
-        {(['weeks', 'menu', 'garnishes', 'sauces', 'pastries', 'vegan', 'disabled', 'orders', 'logs'] as const).map(tab => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className="px-6 py-3 font-medium transition"
-            style={{
-              borderBottom: activeTab === tab ? `2px solid ${palette.colors.primary}` : '2px solid transparent',
-              color: activeTab === tab ? palette.colors.primary : palette.colors.textSecondary,
-              backgroundColor: activeTab === tab ? palette.colors.cardBg : 'transparent'
-            }}
-          >
-            {tab === 'weeks' ? 'Недели' : tab === 'menu' ? 'Меню' : tab === 'garnishes' ? 'Гарниры' : tab === 'sauces' ? 'Соусы' : tab === 'pastries' ? 'Выпечка' : tab === 'vegan' ? 'Дополнительные блюда' : tab === 'disabled' ? 'Блокировка заказов' : tab === 'orders' ? 'Заказы' : 'Логи'}
-          </button>
-        ))}
+      <div className="w-full min-w-0 overflow-x-auto border-b" style={{ borderColor: palette.colors.border }}>
+        <div className="flex w-max min-w-full">
+          {(['weeks', 'menu', 'garnishes', 'sauces', 'pastries', 'vegan', 'disabled', 'orders', 'logs'] as const).map(tab => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className="shrink-0 whitespace-nowrap px-6 py-3 font-medium transition"
+              style={{
+                borderBottom: activeTab === tab ? `2px solid ${palette.colors.primary}` : '2px solid transparent',
+                color: activeTab === tab ? palette.colors.primary : palette.colors.textSecondary,
+                backgroundColor: activeTab === tab ? palette.colors.cardBg : 'transparent'
+              }}
+            >
+              {tab === 'weeks' ? 'Недели' : tab === 'menu' ? 'Меню' : tab === 'garnishes' ? 'Гарниры' : tab === 'sauces' ? 'Соусы' : tab === 'pastries' ? 'Выпечка' : tab === 'vegan' ? 'Дополнительные блюда' : tab === 'disabled' ? 'Блокировка заказов' : tab === 'orders' ? 'Заказы' : 'Логи'}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <main className="flex-grow container mx-auto p-6">
+      <main className="flex-grow min-w-0 w-full container mx-auto p-4 sm:p-6">
         {loading ? (
           <div className="text-center p-8">Загрузка...</div>
         ) : (
@@ -840,7 +860,7 @@ const OmskAdmin: React.FC = () => {
             {activeTab === 'weeks' && (
               <div className="space-y-4">
                 <h2 className="text-2xl font-bold mb-6">Управление неделями</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                   {weeks.map(week => (
                     <button
                       key={week.weekNumber}
@@ -902,7 +922,7 @@ const OmskAdmin: React.FC = () => {
                           <div key={cat} className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                             <h4 className="font-bold mb-2" style={{ color: palette.colors.primary }}>{categoryLabels[cat]}</h4>
                             {weekDishes.map(dish => (
-                              <div key={dish.id} className="flex justify-between items-center py-1">
+                              <div key={dish.id} className="min-w-0 break-words py-1">
                                 <span>{dish.name}</span>
                               </div>
                             ))}
@@ -927,110 +947,110 @@ const OmskAdmin: React.FC = () => {
                 <div className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                   <h3 className="font-bold mb-4">Добавить блюдо</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                    <input
+                    <AdminInput id="omsk-dish-new-name" label="Название блюда"
                       type="text"
                       placeholder="Название блюда"
                       value={newDish.name}
                       onChange={e => setNewDish({ ...newDish, name: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <select
+                    <AdminSelect id="omsk-dish-new-category" label="Категория"
                       value={newDish.category}
                       onChange={e => setNewDish({ ...newDish, category: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     >
                       {categories.map(cat => (
                         <option key={cat} value={cat}>{categoryLabels[cat]}</option>
                       ))}
-                    </select>
-                    <select
+                    </AdminSelect>
+                    <AdminSelect id="omsk-dish-new-weekNumber" label="Неделя меню"
                       value={newDish.weekNumber}
                       onChange={e => setNewDish({ ...newDish, weekNumber: parseInt(e.target.value) })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     >
                       {[1,2,3,4,5].map(w => (
                         <option key={w} value={w}>Неделя {w}</option>
                       ))}
-                    </select>
+                    </AdminSelect>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                    <input
+                    <AdminInput id="omsk-dish-new-composition" label="Состав"
                       type="text"
-                      placeholder="Состав ( composition )"
+                      placeholder="Состав"
                       value={newDish.composition}
                       onChange={e => setNewDish({ ...newDish, composition: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-dish-new-protein" label="Белки (г)"
                       type="number"
                       placeholder="Белки (г)"
                       value={newDish.protein}
                       onChange={e => setNewDish({ ...newDish, protein: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-dish-new-carbs" label="Углеводы (г)"
                       type="number"
                       placeholder="Углеводы (г)"
                       value={newDish.carbs}
                       onChange={e => setNewDish({ ...newDish, carbs: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-dish-new-fats" label="Жиры (г)"
                       type="number"
                       placeholder="Жиры (г)"
                       value={newDish.fats}
                       onChange={e => setNewDish({ ...newDish, fats: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-dish-new-grams" label="Вес (г)"
                       type="number"
                       placeholder="Вес (г)"
                       value={newDish.grams}
                       onChange={e => setNewDish({ ...newDish, grams: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-dish-new-calories" label="Калории (ккал)"
                       type="number"
                       placeholder="Калории (ккал)"
                       value={newDish.calories}
                       onChange={e => setNewDish({ ...newDish, calories: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
                   </div>
-                  <div className="flex gap-4 mb-4 items-center">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                  <div className="flex flex-wrap gap-4 mb-4 items-center">
+                    <label htmlFor="omsk-dish-new-isVegan" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-dish-new-isVegan"
                         type="checkbox"
                         checked={newDish.isVegan}
                         onChange={e => setNewDish({ ...newDish, isVegan: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Веган</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                    <label htmlFor="omsk-dish-new-isVegetarian" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-dish-new-isVegetarian"
                         type="checkbox"
                         checked={newDish.isVegetarian}
                         onChange={e => setNewDish({ ...newDish, isVegetarian: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Вегетарианское</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                    <label htmlFor="omsk-dish-new-noGarnish" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-dish-new-noGarnish"
                         type="checkbox"
                         checked={newDish.noGarnish}
                         onChange={e => setNewDish({ ...newDish, noGarnish: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Без гарнира</span>
                     </label>
@@ -1047,67 +1067,70 @@ const OmskAdmin: React.FC = () => {
 
                 {editingDishId && editForm && (
                   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="p-6 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
+                    <div className="p-4 sm:p-6 rounded-lg max-w-2xl min-w-0 w-full max-h-[90vh] overflow-y-auto" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                       <h3 className="font-bold mb-4">Редактировать блюдо</h3>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-                        <input
+                        <AdminInput id="omsk-dish-edit-name" label="Название блюда"
                           type="text"
                           placeholder="Название блюда"
                           value={editForm.name || ''}
                           onChange={e => setEditForm({ ...editForm, name: e.target.value })}
-                          className="px-3 py-2 rounded border"
+                          className="w-full min-w-0 px-3 py-2 rounded border"
                           style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                         />
-                        <select
+                        <AdminSelect id="omsk-dish-edit-category" label="Категория"
                           value={editForm.category || 'hot'}
                           onChange={e => setEditForm({ ...editForm, category: e.target.value })}
-                          className="px-3 py-2 rounded border"
+                          className="w-full min-w-0 px-3 py-2 rounded border"
                           style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                         >
                           {categories.map(cat => (
                             <option key={cat} value={cat}>{categoryLabels[cat]}</option>
                           ))}
-                        </select>
-                        <select
+                        </AdminSelect>
+                        <AdminSelect id="omsk-dish-edit-weekNumber" label="Неделя меню"
                           value={editForm.weekNumber || 1}
                           onChange={e => setEditForm({ ...editForm, weekNumber: parseInt(e.target.value) })}
-                          className="px-3 py-2 rounded border"
+                          className="w-full min-w-0 px-3 py-2 rounded border"
                           style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                         >
                           {[1,2,3,4,5].map(w => (
                             <option key={w} value={w}>Неделя {w}</option>
                           ))}
-                        </select>
+                        </AdminSelect>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                        <textarea
-                          placeholder="Состав"
-                          value={editForm.composition || ''}
-                          onChange={e => setEditForm({ ...editForm, composition: e.target.value })}
-                          className="px-3 py-2 rounded border"
-                          style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
-                        />
-                        <input type="number" placeholder="Белки (г)" value={editForm.protein ?? ''} onChange={e => setEditForm({ ...editForm, protein: e.target.value })} className="px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
-                        <input type="number" placeholder="Углеводы (г)" value={editForm.carbs ?? ''} onChange={e => setEditForm({ ...editForm, carbs: e.target.value })} className="px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
-                        <input type="number" placeholder="Жиры (г)" value={editForm.fats ?? ''} onChange={e => setEditForm({ ...editForm, fats: e.target.value })} className="px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
-                        <input type="number" placeholder="Вес (г)" value={editForm.grams ?? ''} onChange={e => setEditForm({ ...editForm, grams: e.target.value })} className="px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
-                        <input type="number" placeholder="Калории (ккал)" value={editForm.calories ?? ''} onChange={e => setEditForm({ ...editForm, calories: e.target.value })} className="px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
+                        <AdminField id="omsk-dish-edit-composition" label="Состав">
+                          <textarea
+                            id="omsk-dish-edit-composition"
+                            placeholder="Состав"
+                            value={editForm.composition || ''}
+                            onChange={e => setEditForm({ ...editForm, composition: e.target.value })}
+                            className="w-full min-w-0 px-3 py-2 rounded border"
+                            style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
+                          />
+                        </AdminField>
+                        <AdminInput id="omsk-dish-edit-protein" label="Белки (г)" type="number" placeholder="Белки (г)" value={editForm.protein ?? ''} onChange={e => setEditForm({ ...editForm, protein: e.target.value })} className="w-full min-w-0 px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
+                        <AdminInput id="omsk-dish-edit-carbs" label="Углеводы (г)" type="number" placeholder="Углеводы (г)" value={editForm.carbs ?? ''} onChange={e => setEditForm({ ...editForm, carbs: e.target.value })} className="w-full min-w-0 px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
+                        <AdminInput id="omsk-dish-edit-fats" label="Жиры (г)" type="number" placeholder="Жиры (г)" value={editForm.fats ?? ''} onChange={e => setEditForm({ ...editForm, fats: e.target.value })} className="w-full min-w-0 px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
+                        <AdminInput id="omsk-dish-edit-grams" label="Вес (г)" type="number" placeholder="Вес (г)" value={editForm.grams ?? ''} onChange={e => setEditForm({ ...editForm, grams: e.target.value })} className="w-full min-w-0 px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
+                        <AdminInput id="omsk-dish-edit-calories" label="Калории (ккал)" type="number" placeholder="Калории (ккал)" value={editForm.calories ?? ''} onChange={e => setEditForm({ ...editForm, calories: e.target.value })} className="w-full min-w-0 px-3 py-2 rounded border" style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }} />
                       </div>
-                      <div className="flex gap-4 mb-4 items-center">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input type="checkbox" checked={!!editForm.isVegan} onChange={e => setEditForm({ ...editForm, isVegan: e.target.checked })} className="w-4 h-4" />
+                      <div className="flex flex-wrap gap-4 mb-4 items-center">
+                        <label htmlFor="omsk-dish-edit-isVegan" className="flex items-center gap-2 cursor-pointer">
+                          <input id="omsk-dish-edit-isVegan" type="checkbox" checked={!!editForm.isVegan} onChange={e => setEditForm({ ...editForm, isVegan: e.target.checked })} className="w-4 h-4 shrink-0" />
                           <span>Веган</span>
                         </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input type="checkbox" checked={!!editForm.isVegetarian} onChange={e => setEditForm({ ...editForm, isVegetarian: e.target.checked })} className="w-4 h-4" />
+                        <label htmlFor="omsk-dish-edit-isVegetarian" className="flex items-center gap-2 cursor-pointer">
+                          <input id="omsk-dish-edit-isVegetarian" type="checkbox" checked={!!editForm.isVegetarian} onChange={e => setEditForm({ ...editForm, isVegetarian: e.target.checked })} className="w-4 h-4 shrink-0" />
                           <span>Вегетарианское</span>
                         </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input type="checkbox" checked={!!editForm.noGarnish} onChange={e => setEditForm({ ...editForm, noGarnish: e.target.checked })} className="w-4 h-4" />
+                        <label htmlFor="omsk-dish-edit-noGarnish" className="flex items-center gap-2 cursor-pointer">
+                          <input id="omsk-dish-edit-noGarnish" type="checkbox" checked={!!editForm.noGarnish} onChange={e => setEditForm({ ...editForm, noGarnish: e.target.checked })} className="w-4 h-4 shrink-0" />
                           <span>Без гарнира</span>
                         </label>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button onClick={handleUpdateDish} disabled={saving} className="px-4 py-2 rounded text-white font-medium" style={{ backgroundColor: palette.colors.primary }}>{saving ? 'Сохранение...' : 'Сохранить'}</button>
                         <button onClick={handleCancelEdit} className="px-4 py-2 rounded" style={{ backgroundColor: palette.colors.border, color: palette.colors.text }}>Отмена</button>
                       </div>
@@ -1128,7 +1151,7 @@ const OmskAdmin: React.FC = () => {
                         {categoryDishes.filter(d => d.isActive).map(dish => (
                           <div
                             key={dish.id}
-                            className="p-3 rounded flex justify-between items-center"
+                            className="min-w-0 break-words p-3 rounded flex flex-col gap-3"
                             style={{
                               backgroundColor: palette.colors.cardBg,
                               borderColor: palette.colors.border,
@@ -1193,6 +1216,7 @@ const OmskAdmin: React.FC = () => {
                               </button>
                               <button
                                 onClick={() => handleDeleteDish(dish.id)}
+                                aria-label={`Удалить блюдо ${dish.name}`}
                                 className="text-red-500 hover:text-red-700"
                               >
                                 ✕
@@ -1210,9 +1234,9 @@ const OmskAdmin: React.FC = () => {
             {/* Garnishes Tab */}
             {activeTab === 'garnishes' && (
               <div className="space-y-6">
-                <div className="flex justify-between items-center mb-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-6">
                   <h2 className="text-2xl font-bold">Управление гарнирами</h2>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => window.open('/api/omsk/export/garnishes-sauces-template', '_blank')}
                       className="px-3 py-1 rounded text-sm"
@@ -1220,9 +1244,10 @@ const OmskAdmin: React.FC = () => {
                     >
                       Экспорт шаблона
                     </button>
-                    <label className="px-3 py-1 rounded text-sm cursor-pointer" style={{ backgroundColor: palette.colors.primary, color: 'white' }}>
+                    <label htmlFor="omsk-garnish-sauce-import" className="px-3 py-1 rounded text-sm cursor-pointer" style={{ backgroundColor: palette.colors.primary, color: 'white' }}>
                       Импорт из Excel
                       <input
+                        id="omsk-garnish-sauce-import"
                         type="file"
                         accept=".xlsx"
                         onChange={handleImportGarnishesSauces}
@@ -1235,80 +1260,80 @@ const OmskAdmin: React.FC = () => {
                 {/* Add new garnish form */}
                 <div className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                   <h3 className="font-bold mb-4">Добавить гарнир</h3>
-                  <div className="flex gap-4 mb-4">
-                    <input
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                    <AdminInput id="omsk-garnish-new-name" label="Название гарнира"
                       type="text"
                       placeholder="Название гарнира"
                       value={newGarnish.name}
                       onChange={e => setNewGarnish({ ...newGarnish, name: e.target.value })}
-                      className="flex-1 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-garnish-new-composition" label="Состав"
                       type="text"
                       placeholder="Состав"
                       value={newGarnish.composition}
                       onChange={e => setNewGarnish({ ...newGarnish, composition: e.target.value })}
-                      className="flex-1 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-garnish-new-grams" label="Вес (г)"
                       type="number"
                       placeholder="Вес (г)"
                       value={newGarnish.grams}
                       onChange={e => setNewGarnish({ ...newGarnish, grams: e.target.value })}
-                      className="w-24 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-garnish-new-calories" label="Калории (ккал)"
                       type="number"
                       placeholder="Калории (ккал)"
                       value={newGarnish.calories}
                       onChange={e => setNewGarnish({ ...newGarnish, calories: e.target.value })}
-                      className="w-28 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-garnish-new-protein" label="Белки (г)"
                       type="number"
                       placeholder="Белки (г)"
                       value={newGarnish.protein}
                       onChange={e => setNewGarnish({ ...newGarnish, protein: e.target.value })}
-                      className="w-20 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-garnish-new-carbs" label="Углеводы (г)"
                       type="number"
                       placeholder="Углеводы (г)"
                       value={newGarnish.carbs}
                       onChange={e => setNewGarnish({ ...newGarnish, carbs: e.target.value })}
-                      className="w-24 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-garnish-new-fats" label="Жиры (г)"
                       type="number"
                       placeholder="Жиры (г)"
                       value={newGarnish.fats}
                       onChange={e => setNewGarnish({ ...newGarnish, fats: e.target.value })}
-                      className="w-20 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
                   </div>
-                  <div className="flex gap-4 mb-4 items-center">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                  <div className="flex flex-wrap gap-4 mb-4 items-center">
+                    <label htmlFor="omsk-garnish-new-isVegan" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-garnish-new-isVegan"
                         type="checkbox"
                         checked={newGarnish.isVegan}
                         onChange={e => setNewGarnish({ ...newGarnish, isVegan: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Веган</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                    <label htmlFor="omsk-garnish-new-isVegetarian" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-garnish-new-isVegetarian"
                         type="checkbox"
                         checked={newGarnish.isVegetarian}
                         onChange={e => setNewGarnish({ ...newGarnish, isVegetarian: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Вегетарианское</span>
                     </label>
@@ -1325,7 +1350,7 @@ const OmskAdmin: React.FC = () => {
                 {/* Garnishes list */}
                 <div className="space-y-2">
                   {garnishes.map(garnish => (
-                    <div key={garnish.id} className="p-4 rounded-lg border flex justify-between items-center" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
+                    <div key={garnish.id} className="min-w-0 break-words p-4 rounded-lg border grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
                       <div>
                         <div className="font-semibold">{garnish.name}</div>
                         {garnish.composition && (
@@ -1341,7 +1366,7 @@ const OmskAdmin: React.FC = () => {
                           </div>
                         )}
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           onClick={() => handleToggleGarnish(garnish.id)}
                           className="px-3 py-1 rounded text-sm"
@@ -1354,6 +1379,7 @@ const OmskAdmin: React.FC = () => {
                         </button>
                         <button
                           onClick={() => handleDeleteGarnish(garnish.id)}
+                          aria-label={`Удалить гарнир ${garnish.name}`}
                           className="text-red-500 hover:text-red-700"
                         >
                           ✕
@@ -1373,56 +1399,56 @@ const OmskAdmin: React.FC = () => {
                 {/* Add new sauce form */}
                 <div className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                   <h3 className="font-bold mb-4">Добавить соус</h3>
-                  <div className="flex gap-4 mb-4">
-                    <input
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                    <AdminInput id="omsk-sauce-new-name" label="Название соуса"
                       type="text"
                       placeholder="Название соуса"
                       value={newSauce.name}
                       onChange={e => setNewSauce({ ...newSauce, name: e.target.value })}
-                      className="flex-1 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-sauce-new-composition" label="Состав"
                       type="text"
                       placeholder="Состав"
                       value={newSauce.composition}
                       onChange={e => setNewSauce({ ...newSauce, composition: e.target.value })}
-                      className="flex-1 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-sauce-new-grams" label="Вес (г)"
                       type="number"
                       placeholder="Вес (г)"
                       value={newSauce.grams}
                       onChange={e => setNewSauce({ ...newSauce, grams: e.target.value })}
-                      className="w-24 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-sauce-new-calories" label="Калории (ккал)"
                       type="number"
                       placeholder="Калории (ккал)"
                       value={newSauce.calories}
                       onChange={e => setNewSauce({ ...newSauce, calories: e.target.value })}
-                      className="w-28 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
                   </div>
-                  <div className="flex gap-4 mb-4 items-center">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                  <div className="flex flex-wrap gap-4 mb-4 items-center">
+                    <label htmlFor="omsk-sauce-new-isVegan" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-sauce-new-isVegan"
                         type="checkbox"
                         checked={newSauce.isVegan}
                         onChange={e => setNewSauce({ ...newSauce, isVegan: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Веган</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                    <label htmlFor="omsk-sauce-new-isVegetarian" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-sauce-new-isVegetarian"
                         type="checkbox"
                         checked={newSauce.isVegetarian}
                         onChange={e => setNewSauce({ ...newSauce, isVegetarian: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Вегетарианское</span>
                     </label>
@@ -1439,14 +1465,14 @@ const OmskAdmin: React.FC = () => {
                 {/* Sauces list */}
                 <div className="space-y-2">
                   {sauces.map(sauce => (
-                    <div key={sauce.id} className="p-4 rounded-lg border flex justify-between items-center" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
+                    <div key={sauce.id} className="min-w-0 break-words p-4 rounded-lg border grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
                       <div>
                         <div className="font-semibold">{sauce.name}</div>
                         {sauce.composition && (
                           <div className="text-sm" style={{ color: palette.colors.textSecondary }}>{sauce.composition}</div>
                         )}
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           onClick={() => handleToggleSauce(sauce.id)}
                           className="px-3 py-1 rounded text-sm"
@@ -1459,6 +1485,7 @@ const OmskAdmin: React.FC = () => {
                         </button>
                         <button
                           onClick={() => handleDeleteSauce(sauce.id)}
+                          aria-label={`Удалить соус ${sauce.name}`}
                           className="text-red-500 hover:text-red-700"
                         >
                           ✕
@@ -1478,80 +1505,80 @@ const OmskAdmin: React.FC = () => {
                 {/* Add new pastry form */}
                 <div className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                   <h3 className="font-bold mb-4">Добавить выпечку</h3>
-                  <div className="flex gap-4 mb-4">
-                    <input
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                    <AdminInput id="omsk-pastry-new-name" label="Название выпечки"
                       type="text"
                       placeholder="Название выпечки"
                       value={newPastry.name}
                       onChange={e => setNewPastry({ ...newPastry, name: e.target.value })}
-                      className="flex-1 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-pastry-new-composition" label="Состав"
                       type="text"
                       placeholder="Состав"
                       value={newPastry.composition}
                       onChange={e => setNewPastry({ ...newPastry, composition: e.target.value })}
-                      className="flex-1 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-pastry-new-grams" label="Вес (г)"
                       type="number"
                       placeholder="Вес (г)"
                       value={newPastry.grams}
                       onChange={e => setNewPastry({ ...newPastry, grams: e.target.value })}
-                      className="w-24 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-pastry-new-calories" label="Калории (ккал)"
                       type="number"
                       placeholder="Калории (ккал)"
                       value={newPastry.calories}
                       onChange={e => setNewPastry({ ...newPastry, calories: e.target.value })}
-                      className="w-28 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-pastry-new-protein" label="Белки (г)"
                       type="number"
                       placeholder="Белки (г)"
                       value={newPastry.protein}
                       onChange={e => setNewPastry({ ...newPastry, protein: e.target.value })}
-                      className="w-20 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-pastry-new-carbs" label="Углеводы (г)"
                       type="number"
                       placeholder="Углеводы (г)"
                       value={newPastry.carbs}
                       onChange={e => setNewPastry({ ...newPastry, carbs: e.target.value })}
-                      className="w-24 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-pastry-new-fats" label="Жиры (г)"
                       type="number"
                       placeholder="Жиры (г)"
                       value={newPastry.fats}
                       onChange={e => setNewPastry({ ...newPastry, fats: e.target.value })}
-                      className="w-20 px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
                   </div>
-                  <div className="flex gap-4 mb-4 items-center">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                  <div className="flex flex-wrap gap-4 mb-4 items-center">
+                    <label htmlFor="omsk-pastry-new-isVegan" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-pastry-new-isVegan"
                         type="checkbox"
                         checked={newPastry.isVegan}
                         onChange={e => setNewPastry({ ...newPastry, isVegan: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Веган</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                    <label htmlFor="omsk-pastry-new-isVegetarian" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-pastry-new-isVegetarian"
                         type="checkbox"
                         checked={newPastry.isVegetarian}
                         onChange={e => setNewPastry({ ...newPastry, isVegetarian: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Вегетарианское</span>
                     </label>
@@ -1568,7 +1595,7 @@ const OmskAdmin: React.FC = () => {
                 {/* Pastries list */}
                 <div className="space-y-2">
                   {pastries.map(pastry => (
-                    <div key={pastry.id} className="p-4 rounded-lg border flex justify-between items-center" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
+                    <div key={pastry.id} className="min-w-0 break-words p-4 rounded-lg border grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
                       <div>
                         <div className="font-semibold">{pastry.name}</div>
                         {pastry.composition && (
@@ -1584,7 +1611,7 @@ const OmskAdmin: React.FC = () => {
                           </div>
                         )}
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           onClick={() => handleTogglePastry(pastry.id)}
                           className="px-3 py-1 rounded text-sm"
@@ -1597,6 +1624,7 @@ const OmskAdmin: React.FC = () => {
                         </button>
                         <button
                           onClick={() => handleDeletePastry(pastry.id)}
+                          aria-label={`Удалить выпечку ${pastry.name}`}
                           className="text-red-500 hover:text-red-700"
                         >
                           ✕
@@ -1617,87 +1645,87 @@ const OmskAdmin: React.FC = () => {
                 <div className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                   <h3 className="font-bold mb-4">Добавить дополнительное блюдо</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
-                    <input
+                    <AdminInput id="omsk-extra-new-name" label="Название блюда"
                       type="text"
                       placeholder="Название блюда"
                       value={newVeganItem.name}
                       onChange={e => setNewVeganItem({ ...newVeganItem, name: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-extra-new-price" label="Цена (₽)"
                       type="number"
                       placeholder="Цена"
                       value={newVeganItem.price}
                       onChange={e => setNewVeganItem({ ...newVeganItem, price: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-extra-new-composition" label="Состав"
                       type="text"
                       placeholder="Состав"
                       value={newVeganItem.composition}
                       onChange={e => setNewVeganItem({ ...newVeganItem, composition: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-extra-new-protein" label="Белки (г)"
                       type="number"
                       placeholder="Белки (г)"
                       value={newVeganItem.protein}
                       onChange={e => setNewVeganItem({ ...newVeganItem, protein: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-extra-new-carbs" label="Углеводы (г)"
                       type="number"
                       placeholder="Углеводы (г)"
                       value={newVeganItem.carbs}
                       onChange={e => setNewVeganItem({ ...newVeganItem, carbs: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-extra-new-fats" label="Жиры (г)"
                       type="number"
                       placeholder="Жиры (г)"
                       value={newVeganItem.fats}
                       onChange={e => setNewVeganItem({ ...newVeganItem, fats: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-extra-new-grams" label="Вес (г)"
                       type="number"
                       placeholder="Вес (г)"
                       value={newVeganItem.grams}
                       onChange={e => setNewVeganItem({ ...newVeganItem, grams: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
-                    <input
+                    <AdminInput id="omsk-extra-new-calories" label="Калории (ккал)"
                       type="number"
                       placeholder="Калории (ккал)"
                       value={newVeganItem.calories}
                       onChange={e => setNewVeganItem({ ...newVeganItem, calories: e.target.value })}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                     />
                   </div>
-                  <div className="flex gap-4 mb-4 items-center">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                  <div className="flex flex-wrap gap-4 mb-4 items-center">
+                    <label htmlFor="omsk-extra-new-isVegan" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-extra-new-isVegan"
                         type="checkbox"
                         checked={newVeganItem.isVegan}
                         onChange={e => setNewVeganItem({ ...newVeganItem, isVegan: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Веган</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
+                    <label htmlFor="omsk-extra-new-isVegetarian" className="flex items-center gap-2 cursor-pointer">
+                      <input id="omsk-extra-new-isVegetarian"
                         type="checkbox"
                         checked={newVeganItem.isVegetarian}
                         onChange={e => setNewVeganItem({ ...newVeganItem, isVegetarian: e.target.checked })}
-                        className="w-4 h-4"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Вегетарианское</span>
                     </label>
@@ -1714,8 +1742,8 @@ const OmskAdmin: React.FC = () => {
                 {/* Vegan items list */}
                 <div className="space-y-2">
                   {veganItems.map(item => (
-                    <div key={item.id} className="p-4 rounded-lg border flex justify-between items-start" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
-                      <div className="flex-1">
+                    <div key={item.id} className="min-w-0 break-words p-4 rounded-lg border grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
+                      <div className="flex-1 min-w-0 break-words">
                         <div className="font-semibold">{item.name}</div>
                         <div className="text-sm" style={{ color: palette.colors.textSecondary }}>
                           Цена: {item.price}₽
@@ -1731,7 +1759,7 @@ const OmskAdmin: React.FC = () => {
                           </div>
                         )}
                       </div>
-                      <div className="flex gap-2 ml-4">
+                      <div className="flex flex-wrap gap-2 shrink-0">
                         <button
                           onClick={() => handleToggleVeganItem(item.id)}
                           className="px-3 py-1 rounded text-sm"
@@ -1744,6 +1772,7 @@ const OmskAdmin: React.FC = () => {
                         </button>
                         <button
                           onClick={() => handleDeleteVeganItem(item.id)}
+                          aria-label={`Удалить дополнительное блюдо ${item.name}`}
                           className="text-red-500 hover:text-red-700"
                         >
                           ✕
@@ -1764,40 +1793,43 @@ const OmskAdmin: React.FC = () => {
                 <div className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
                   <h3 className="font-bold mb-4">Добавить период блокировки</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                    <div>
-                      <label className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
+                    <div className="min-w-0">
+                      <label htmlFor="omsk-disabled-start" className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
                         Начальная дата
                       </label>
                       <input
+                        id="omsk-disabled-start"
                         type="date"
                         value={newDisabledDate.startDate}
                         onChange={e => setNewDisabledDate({ ...newDisabledDate, startDate: e.target.value })}
-                        className="w-full px-3 py-2 rounded border"
+                        className="w-full min-w-0 px-3 py-2 rounded border"
                         style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                       />
                     </div>
-                    <div>
-                      <label className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
+                    <div className="min-w-0">
+                      <label htmlFor="omsk-disabled-end" className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
                         Конечная дата
                       </label>
                       <input
+                        id="omsk-disabled-end"
                         type="date"
                         value={newDisabledDate.endDate}
                         onChange={e => setNewDisabledDate({ ...newDisabledDate, endDate: e.target.value })}
-                        className="w-full px-3 py-2 rounded border"
+                        className="w-full min-w-0 px-3 py-2 rounded border"
                         style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                       />
                     </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
+                    <div className="min-w-0 sm:col-span-2">
+                      <label htmlFor="omsk-disabled-message" className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
                         Причина блокировки
                       </label>
                       <input
+                        id="omsk-disabled-message"
                         type="text"
                         placeholder="Например: Праздничный день, технические работы"
                         value={newDisabledDate.message}
                         onChange={e => setNewDisabledDate({ ...newDisabledDate, message: e.target.value })}
-                        className="w-full px-3 py-2 rounded border"
+                        className="w-full min-w-0 px-3 py-2 rounded border"
                         style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
                       />
                     </div>
@@ -1816,7 +1848,7 @@ const OmskAdmin: React.FC = () => {
                   <h3 className="font-bold mb-2">Текущие блокировки</h3>
                   {disabledDates && disabledDates.length > 0 ? (
                     disabledDates.map((range: any) => (
-                      <div key={range.id} className="p-4 rounded-lg border flex justify-between items-start" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
+                      <div key={range.id} className="min-w-0 break-words p-4 rounded-lg border grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
                         <div>
                           <div className="font-semibold">
                             {new Date(range.startDate).toLocaleDateString('ru-RU')} - {new Date(range.endDate).toLocaleDateString('ru-RU')}
@@ -1827,7 +1859,7 @@ const OmskAdmin: React.FC = () => {
                             </div>
                           )}
                         </div>
-                        <div className="flex gap-2 ml-4">
+                        <div className="flex flex-wrap gap-2 shrink-0">
                           <button
                             onClick={() => handleRemoveDisabledDate(range.id)}
                             className="px-3 py-1 rounded text-sm bg-red-500 text-white hover:bg-red-600"
@@ -1852,14 +1884,14 @@ const OmskAdmin: React.FC = () => {
             {/* Orders Tab */}
             {activeTab === 'orders' && (
               <div className="space-y-6">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-col gap-4 lg:flex-row lg:justify-between lg:items-end">
                   <h2 className="text-2xl font-bold">Заказы</h2>
-                  <div className="flex gap-4">
-                    <input
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                    <AdminInput id="omsk-orders-date" label="Дата заказов"
                       type="date"
                       value={selectedDate}
                       onChange={e => setSelectedDate(e.target.value)}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
                     />
                     <button
@@ -1877,33 +1909,32 @@ const OmskAdmin: React.FC = () => {
                 </div>
 
                 {/* Date range for export */}
-                <div className="flex flex-wrap items-center gap-4 mb-4">
-                  <span style={{ color: palette.colors.text }}>Экспорт за период:</span>
-                  <input
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-end gap-4 mb-4">
+                  <span className="sm:col-span-2 lg:col-span-4" style={{ color: palette.colors.text }}>Экспорт за период:</span>
+                  <AdminInput id="omsk-export-start" label="Начало периода"
                     type="date"
                     value={exportStartDate}
                     onChange={e => setExportStartDate(e.target.value)}
-                    className="px-3 py-2 rounded border"
+                    className="w-full min-w-0 px-3 py-2 rounded border"
                     style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
                   />
-                  <span style={{ color: palette.colors.text }}>—</span>
-                  <input
+                  <AdminInput id="omsk-export-end" label="Конец периода"
                     type="date"
                     value={exportEndDate}
                     onChange={e => setExportEndDate(e.target.value)}
-                    className="px-3 py-2 rounded border"
+                    className="w-full min-w-0 px-3 py-2 rounded border"
                     style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
                   />
-                  <select
+                  <AdminSelect id="omsk-export-address" label="Адрес доставки"
                     value={selectedExportAddress}
                     onChange={e => setSelectedExportAddress(e.target.value)}
-                    className="px-3 py-2 rounded border"
+                    className="w-full min-w-0 px-3 py-2 rounded border"
                     style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
                   >
                     <option value="all">Все адреса</option>
                     <option value="office">Офис</option>
                     <option value="coffee-shop">Кофейня</option>
-                  </select>
+                  </AdminSelect>
                   <button
                     onClick={exportToExcel}
                     disabled={isExporting}
@@ -1937,8 +1968,8 @@ const OmskAdmin: React.FC = () => {
                           borderWidth: 1
                         }}
                       >
-                        <div className="flex justify-between items-start">
-                          <div>
+                        <div className="min-w-0 break-words flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-start">
+                          <div className="min-w-0 break-words">
                             <div className="font-bold">{order.employeeName}</div>
                             <div className="text-sm" style={{ color: palette.colors.textSecondary }}>{order.department}</div>
                             <div className="text-sm mt-1">
@@ -1966,22 +1997,21 @@ const OmskAdmin: React.FC = () => {
             {/* Logs Tab */}
             {activeTab === 'logs' && (
               <div className="space-y-6">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-col gap-4 lg:flex-row lg:justify-between lg:items-end">
                   <h2 className="text-2xl font-bold">Логи заказов</h2>
-                  <div className="flex gap-4 items-center">
-                    <input
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
+                    <AdminInput id="omsk-logs-start" label="Начало периода"
                       type="date"
                       value={logsDateFrom}
                       onChange={e => setLogsDateFrom(e.target.value)}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
                     />
-                    <span style={{ color: palette.colors.text }}>—</span>
-                    <input
+                    <AdminInput id="omsk-logs-end" label="Конец периода"
                       type="date"
                       value={logsDateTo}
                       onChange={e => setLogsDateTo(e.target.value)}
-                      className="px-3 py-2 rounded border"
+                      className="w-full min-w-0 px-3 py-2 rounded border"
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
                     />
                     <button
@@ -2020,8 +2050,8 @@ const OmskAdmin: React.FC = () => {
                           borderLeftColor: log.action === 'created' ? '#22c55e' : '#ef4444'
                         }}
                       >
-                        <div className="flex justify-between items-start">
-                          <div>
+                        <div className="min-w-0 break-words flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-start">
+                          <div className="min-w-0 break-words">
                             <div className="font-medium">
                               {log.action === 'created' ? '✅ Создан заказ' : '❌ Удалён заказ'}
                             </div>
@@ -2040,7 +2070,7 @@ const OmskAdmin: React.FC = () => {
                           </div>
                         </div>
                         {log.details && (
-                          <div className="text-xs mt-2 p-2 rounded" style={{ backgroundColor: palette.colors.background }}>
+                          <div className="text-xs break-words mt-2 p-2 rounded" style={{ backgroundColor: palette.colors.background }}>
                             <span style={{ color: palette.colors.textSecondary }}>Состав:</span>
                             {(() => {
                               try {

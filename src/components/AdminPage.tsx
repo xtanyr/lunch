@@ -87,28 +87,30 @@ const AdminPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-[var(--color-background)] flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#ff4139] mx-auto mb-4"></div>
-          <p className="text-gray-600">Загрузка данных...</p>
+          <p className="text-[var(--color-text-secondary)]">Загрузка данных...</p>
         </div>
       </div>
     );
   }
   return (
-    <div className="container mx-auto p-4">
-      <div className="flex justify-between items-center mb-6">
+    <div className="container mx-auto min-h-screen p-4 bg-[var(--color-background)] text-[var(--color-text)]">
+      <div className="flex flex-col gap-4 mb-6 sm:flex-row sm:justify-between sm:items-end">
         <h1 className="text-2xl font-bold">Панель администратора</h1>
-        <div className="flex items-center space-x-2">
-          <span className="text-gray-600">Город:</span>
-          <Select
-            id="city-selector"
-            value={selectedCity}
-            onChange={handleCityChange}
-            className="w-40"
-            options={CITIES}
-          />
-          <button type="button" onClick={() => void handleLogout()} className="px-3 py-2 text-sm text-gray-700 hover:text-black underline">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
+          <div className="w-full sm:w-56 sm:shrink-0">
+            <Select
+              id="city-selector"
+              label="Город"
+              value={selectedCity}
+              onChange={handleCityChange}
+              className="w-full"
+              options={CITIES}
+            />
+          </div>
+          <button type="button" onClick={() => void handleLogout()} className="self-start shrink-0 px-3 py-2 text-sm text-[var(--color-text)] hover:opacity-80 underline">
             Выйти
           </button>
         </div>
@@ -143,31 +145,37 @@ const AdminPage: React.FC = () => {
         </div>
       )}
 
-      <div className="bg-white shadow overflow-hidden sm:rounded-lg">
-        <div className="border-b border-gray-200">
-          <nav className="flex -mb-px">
+      <div className="min-w-0 bg-white shadow rounded-lg">
+        <div className="overflow-x-auto rounded-t-lg border-b border-[var(--color-border)] bg-[var(--color-card-bg)]">
+          <nav className="flex w-max min-w-full -mb-px" aria-label="Разделы админки">
             <button
+              type="button"
               onClick={() => setActiveTab('items')}
-              className={`py-4 px-6 text-center border-b-2 font-medium text-sm ${activeTab === 'items' ? 'border-red-500 text-red-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+              aria-pressed={activeTab === 'items'}
+              className={`shrink-0 whitespace-nowrap py-4 px-6 text-center border-b-2 font-medium text-sm ${activeTab === 'items' ? 'border-[var(--color-primary)] text-[var(--color-primary)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:border-[var(--color-border)]'}`}
             >
               Управление меню
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('config')}
-              className={`py-4 px-6 text-center border-b-2 font-medium text-sm ${activeTab === 'config' ? 'border-red-500 text-red-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+              aria-pressed={activeTab === 'config'}
+              className={`shrink-0 whitespace-nowrap py-4 px-6 text-center border-b-2 font-medium text-sm ${activeTab === 'config' ? 'border-[var(--color-primary)] text-[var(--color-primary)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:border-[var(--color-border)]'}`}
             >
               Настройки меню
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('orders')}
-              className={`py-4 px-6 text-center border-b-2 font-medium text-sm ${activeTab === 'orders' ? 'border-red-500 text-red-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+              aria-pressed={activeTab === 'orders'}
+              className={`shrink-0 whitespace-nowrap py-4 px-6 text-center border-b-2 font-medium text-sm ${activeTab === 'orders' ? 'border-[var(--color-primary)] text-[var(--color-primary)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:border-[var(--color-border)]'}`}
             >
               Управление заказами
             </button>
           </nav>
         </div>
 
-        <div className="p-6">
+        <div className="min-w-0 p-4 sm:p-6 text-black">
           {activeTab === 'items' && (
             <AdminMenuManager
               menuItems={menuItems}

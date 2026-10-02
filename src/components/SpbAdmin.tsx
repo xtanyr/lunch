@@ -6,6 +6,7 @@ import AdminMenuManager from './AdminMenuManager';
 import Select from './ui/Select';
 import Button from './ui/Button';
 import { logoutAdmin } from '../utils/adminSession';
+import { useTheme } from '../theme/ThemeContext';
 
 interface Period {
   id: string;
@@ -24,6 +25,7 @@ const formatDate = (dateStr: string): string => {
 };
 
 const SpbAdmin: React.FC = () => {
+  const { paletteId } = useTheme();
   // SPB-specific category options: replace "Одно блюдо" with "Супы"
   const spbCategoryOptions = [
     { id: 'all', label: 'Все категории' },
@@ -228,23 +230,23 @@ const SpbAdmin: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-[var(--color-background)] flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#ff4139] mx-auto mb-4"></div>
-          <p className="text-gray-600">Загрузка...</p>
+          <p className="text-[var(--color-text-secondary)]">Загрузка...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
+    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-text)] py-8" style={{ colorScheme: paletteId === 'dark' ? 'dark' : 'light' }}>
       <div className="container mx-auto px-4">
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-2xl font-bold text-black">Админка Санкт-Петербург</h1>
-          <div className="flex items-center gap-4">
-            <a href="/" className="text-sm text-blue-600 hover:underline">← На главную</a>
-            <button type="button" onClick={() => void handleLogout()} className="text-sm text-gray-700 hover:text-black underline">Выйти</button>
+        <div className="flex flex-col gap-4 mb-6 sm:flex-row sm:justify-between sm:items-center">
+          <h1 className="text-2xl font-bold">Админка Санкт-Петербург</h1>
+          <div className="flex flex-wrap items-center gap-4">
+            <a href="/" className="text-sm text-[var(--color-primary)] hover:underline">← На главную</a>
+            <button type="button" onClick={() => void handleLogout()} className="text-sm hover:opacity-80 underline">Выйти</button>
           </div>
         </div>
 
@@ -260,76 +262,82 @@ const SpbAdmin: React.FC = () => {
           </div>
         )}
 
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
-          <div className="flex justify-between items-center mb-4">
+        <div className="bg-[var(--color-card-bg)] rounded-lg shadow p-4 sm:p-6 mb-6">
+          <div className="flex flex-col gap-3 mb-4 xl:flex-row xl:justify-between xl:items-center">
             <h2 className="text-lg font-semibold">Выберите период</h2>
-            <Button
-              onClick={() => setShowBulkImport(!showBulkImport)}
-              variant="secondary"
-              className="text-sm"
-            >
-              {showBulkImport ? 'Скрыть импорт' : 'Массовый импорт блюд'}
-            </Button>
-            <Button
-              onClick={handleAddPeriods}
-              disabled={isAddingPeriods}
-              className="text-sm bg-blue-600 hover:bg-blue-700 text-white"
-            >
-              {isAddingPeriods ? 'Добавление...' : 'Добавить 20 периодов'}
-            </Button>
-            <Button
-              onClick={handleRebuild}
-              disabled={isRebuilding}
-              className="text-sm bg-red-600 hover:bg-red-700 text-white"
-            >
-              {isRebuilding ? 'Пересборка...' : 'Пересобрать периоды'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => setShowBulkImport(!showBulkImport)}
+                variant="secondary"
+                className="text-sm"
+              >
+                {showBulkImport ? 'Скрыть импорт' : 'Массовый импорт блюд'}
+              </Button>
+              <Button
+                onClick={handleAddPeriods}
+                disabled={isAddingPeriods}
+                className="text-sm bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                {isAddingPeriods ? 'Добавление...' : 'Добавить 20 периодов'}
+              </Button>
+              <Button
+                onClick={handleRebuild}
+                disabled={isRebuilding}
+                className="text-sm bg-red-600 hover:bg-red-700 text-white"
+              >
+                {isRebuilding ? 'Пересборка...' : 'Пересобрать периоды'}
+              </Button>
+            </div>
           </div>
           {periods.length === 0 ? (
             <p>Нет доступных периодов</p>
           ) : (
             <Select
               id="period-select"
+              label="Период меню"
               value={selectedPeriodId}
               onChange={setSelectedPeriodId}
               options={periods.map(p => ({ id: p.id, label: p.name }))}
-              className="max-w-xs"
+              className="w-full sm:max-w-xs"
             />
           )}
           {selectedPeriod && (
-            <p className="mt-2 text-sm text-gray-600">
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
               Период: {formatDate(selectedPeriod.startDate)} — {formatDate(selectedPeriod.endDate)}
             </p>
           )}
         </div>
 
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
+        <div className="bg-[var(--color-card-bg)] rounded-lg shadow p-4 sm:p-6 mb-6">
           <h2 className="text-lg font-semibold mb-4">Экспорт заказов в Excel</h2>
-          <div className="flex flex-wrap gap-4 items-end">
-            <div className="flex flex-col">
-              <label className="text-sm font-medium mb-1">Начальная дата</label>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="spb-export-start" className="text-sm font-medium mb-1">Начальная дата</label>
               <input
+                id="spb-export-start"
                 type="date"
                 value={exportStartDate}
                 onChange={e => setExportStartDate(e.target.value)}
-                className="px-3 py-2 rounded border"
+                className="w-full min-w-0 px-3 py-2 rounded border border-[var(--color-border)] bg-[var(--color-card-bg)] text-[var(--color-text)]"
               />
             </div>
-            <div className="flex flex-col">
-              <label className="text-sm font-medium mb-1">Конечная дата</label>
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="spb-export-end" className="text-sm font-medium mb-1">Конечная дата</label>
               <input
+                id="spb-export-end"
                 type="date"
                 value={exportEndDate}
                 onChange={e => setExportEndDate(e.target.value)}
-                className="px-3 py-2 rounded border"
+                className="w-full min-w-0 px-3 py-2 rounded border border-[var(--color-border)] bg-[var(--color-card-bg)] text-[var(--color-text)]"
               />
             </div>
-            <div className="flex flex-col">
-              <label className="text-sm font-medium mb-1">Адрес</label>
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="spb-export-address" className="text-sm font-medium mb-1">Адрес</label>
               <select
+                id="spb-export-address"
                 value={selectedExportAddress}
                 onChange={e => setSelectedExportAddress(e.target.value)}
-                className="px-3 py-2 rounded border"
+                className="w-full min-w-0 px-3 py-2 rounded border border-[var(--color-border)] bg-[var(--color-card-bg)] text-[var(--color-text)]"
               >
                 <option value="all">Все адреса</option>
                 {(CITY_ADDRESSES.spb || []).map(addr => (
@@ -340,7 +348,7 @@ const SpbAdmin: React.FC = () => {
             <Button
               onClick={exportToExcel}
               disabled={isExporting || !exportStartDate || !exportEndDate}
-              className="bg-green-600 hover:bg-green-700"
+              className="w-full"
             >
               {isExporting ? 'Экспорт...' : 'Экспорт Excel'}
             </Button>
@@ -348,18 +356,21 @@ const SpbAdmin: React.FC = () => {
         </div>
 
         {showBulkImport && selectedPeriodId && (
-          <div className="bg-white rounded-lg shadow p-6 mb-6">
+          <div className="bg-[var(--color-card-bg)] rounded-lg shadow p-4 sm:p-6 mb-6">
             <h2 className="text-lg font-semibold mb-4">Массовый импорт блюд</h2>
-            <p className="text-sm text-gray-600 mb-2">
+            <p id="spb-bulk-import-help" className="text-sm text-[var(--color-text-secondary)] mb-2">
               Вставьте список блюд в формате: Название блюда[TAB]ингредиенты (через запятую)
             </p>
+            <label htmlFor="spb-bulk-import" className="block text-sm font-medium mb-1">Список блюд</label>
             <textarea
+              id="spb-bulk-import"
+              aria-describedby="spb-bulk-import-help"
               value={bulkImportText}
               onChange={(e) => setBulkImportText(e.target.value)}
               placeholder="Зеленый крем суп с брокколи (вег)&#9;шпинат,горох,брокколи,соль,кокосовые сливки&#10;Салат цезарь&#9;айсберг,романо,пармезан,соль,цыпленок"
-              className="w-full h-48 p-3 border border-gray-300 rounded-lg font-mono text-sm"
+              className="w-full h-48 p-3 border border-[var(--color-border)] bg-[var(--color-card-bg)] text-[var(--color-text)] rounded-lg font-mono text-sm"
             />
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               <Button
                 onClick={handleBulkImport}
                 disabled={!bulkImportText.trim()}
@@ -381,13 +392,13 @@ const SpbAdmin: React.FC = () => {
         )}
 
         {selectedPeriodId && (
-          <div className="bg-white rounded-lg shadow">
-            <div className="p-6 border-b">
+          <div className="min-w-0 bg-[var(--color-card-bg)] rounded-lg shadow">
+            <div className="p-4 sm:p-6 border-b border-[var(--color-border)]">
               <h2 className="text-xl font-semibold">
                 Меню {selectedPeriod?.name}
               </h2>
             </div>
-            <div className="p-6">
+            <div className="min-w-0 p-4 sm:p-6">
               <AdminMenuManager
                 menuItems={periodMenuItems}
                 sideDishes={[]}
