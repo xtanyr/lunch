@@ -105,7 +105,7 @@ export function createAdminAuth({ codes, secureCookies, now = Date.now }: Create
       }
 
       const configuredCode = codes[scope];
-      if (typeof configuredCode !== 'string' || configuredCode.length === 0 ||
+      if (typeof configuredCode !== 'string' || !configuredCode.trim() ||
           typeof submittedCode !== 'string' || submittedCode.length === 0 ||
           !safeEqual(submittedCode, configuredCode)) {
         const activeAttempts = attempts && currentTime - attempts.windowStartedAt < LOGIN_WINDOW_MS

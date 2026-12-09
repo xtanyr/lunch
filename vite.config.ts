@@ -9,6 +9,13 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,
+        configure(proxy) {
+          proxy.on('proxyReq', (outgoing, request) => {
+            outgoing.removeHeader('forwarded');
+            outgoing.removeHeader('x-real-ip');
+            outgoing.setHeader('x-forwarded-for', request.socket.remoteAddress || '');
+          });
+        },
       },
     },
   },

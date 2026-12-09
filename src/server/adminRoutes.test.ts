@@ -3,9 +3,11 @@ import { createServer } from 'node:net';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import Database from 'better-sqlite3';
 import XLSX from 'xlsx';
+import { unzipSync, zipSync } from 'fflate';
+import { preview } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -25,23 +27,26 @@ async function getFreePort(): Promise<number> {
   return port;
 }
 
-async function startServer() {
+async function startServer(trustProxy = '', sharedCode?: string) {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), 'lunch-hardening-'));
   temporaryDirectories.push(tempDir);
   const dataDir = path.join(tempDir, 'data');
   const port = await getFreePort();
-  const child = spawn(processPath(), [
-    path.join(projectRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+  const child = spawn(process.execPath, [
+    '--import', pathToFileURL(path.join(projectRoot, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href,
     path.join(projectRoot, 'server.js'),
   ], {
     cwd: tempDir,
+    windowsHide: true,
     env: {
       ...process.env,
       NODE_ENV: 'test',
       PORT: String(port),
       LUNCH_DATA_DIR: dataDir,
-      OMSK_ADMIN_CODE: 'test-omsk-code',
-      GENERIC_ADMIN_CODE: 'test-generic-code',
+      LUNCH_TRUST_PROXY: trustProxy,
+      LUNCH_ADMIN_CODE: sharedCode,
+      OMSK_ADMIN_CODE: sharedCode ? undefined : 'test-omsk-code',
+      GENERIC_ADMIN_CODE: sharedCode ? undefined : 'test-generic-code',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -51,7 +56,7 @@ async function startServer() {
   child.stderr?.on('data', chunk => { output += chunk.toString(); });
   const baseUrl = `http://127.0.0.1:${port}`;
 
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let attempt = 0; attempt < 200; attempt++) {
     if (child.exitCode !== null) throw new Error(`Server exited early: ${output}`);
     try {
       const response = await fetch(`${baseUrl}/api/orders/2099-01-01?city=other`);
@@ -64,14 +69,10 @@ async function startServer() {
   throw new Error(`Server did not become ready: ${output}`);
 }
 
-function processPath(): string {
-  return process.execPath;
-}
-
 async function stopProcesses() {
   await Promise.all(activeProcesses.splice(0).map(child => new Promise<void>(resolve => {
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
-    // tsx's inherited streams can outlive its exit while Windows releases SQLite handles.
+    // Wait for Windows to release the server's SQLite handles.
     child.once('close', () => resolve());
     child.kill();
   })));
@@ -97,6 +98,158 @@ async function login(baseUrl: string, pathName: string, code: string): Promise<s
 }
 
 describe('admin route protection', () => {
+  it('supports a single server-side code for all cities', async () => {
+    const { baseUrl } = await startServer('', 'test-shared');
+    const omsk = await login(baseUrl, '/api/omsk/admin/verify', 'test-shared');
+    const generic = await login(baseUrl, '/api/admin/verify', 'test-shared');
+    expect(omsk).not.toEqual(generic);
+    const cafes = (cookie: string) => fetch(baseUrl + '/api/omsk/admin/cafes', { headers: { cookie } });
+    expect((await cafes(omsk)).status).toBe(200);
+    expect((await cafes(generic)).status).toBe(401);
+  });
+
+  it('replaces spoofed forwarded addresses in the actual preview proxy', async () => {
+    const { baseUrl } = await startServer('loopback');
+    const port = await getFreePort();
+    const proxy = await preview({
+      root: projectRoot, configFile: path.join(projectRoot, 'vite.config.ts'),
+      server: { proxy: { '/api': { target: baseUrl } } },
+      preview: { host: '127.0.0.1', port, strictPort: true },
+    });
+    try {
+      const url = 'http://127.0.0.1:' + port;
+      await login(url, '/api/admin/verify', 'test-generic-code');
+      for (let i = 1; i <= 11; i++) {
+        const result = await fetch(url + '/api/omsk/admin/verify', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.' + i },
+          body: JSON.stringify({ code: 'wrong' }),
+        });
+        expect(result.status).toBe(i === 11 ? 429 : 401);
+      }
+    } finally { await proxy.close(); }
+  }, 15000);
+
+  it('rejects oversized hyperlink ranges in both imports while normal workbooks still load', async () => {
+    const { baseUrl } = await startServer();
+    const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['name', 'grams'], ['Rice', 120]]), 'Garnishes');
+    const original = XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true });
+    const files = unzipSync(original);
+    const key = 'xl/worksheets/sheet1.xml';
+    const xml = Buffer.from(files[key]).toString();
+    const upload = (route: string, buffer: Uint8Array) => fetch(baseUrl + '/api/omsk/import/' + route, {
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+      body: Uint8Array.from(buffer).buffer,
+    });
+    files[key] = Buffer.from(xml.replace('</worksheet>', '<hyperlinks><hyperlink ref="A1:B10001" location="A1"/></hyperlinks></worksheet>'));
+    for (const route of ['supplier/preview', 'supplier/apply?sheet=Garnishes', 'garnishes-sauces']) {
+      expect((await upload(route, zipSync(files))).status).toBe(400);
+    }
+    files[key] = Buffer.from(xml.replace(/<dimension ref="[^"]+"/, '<dimension ref="A1:ZZ10001"'));
+    expect((await upload('garnishes-sauces', zipSync(files))).status).toBe(400);
+    expect((await upload('supplier/preview', original)).status).toBe(200);
+    const result = await upload('garnishes-sauces', original);
+    expect(await result.json()).toMatchObject({ success: true, garnishes: [{ name: 'Rice', grams: 120 }] });
+  }, 35000);
+
+  it('reads legacy period separators without replacing damaged SPB menus', async () => {
+    const { baseUrl, dataDir } = await startServer();
+    const file = path.join(dataDir, 'menu_spb.json');
+    const original = readFileSync(file, 'utf8');
+    const broken = original.replace(/},\s*\{\s*"id": "p_/, '}\n    {\n      "id": "p');
+    expect(broken).not.toEqual(original);
+    writeFileSync(file, broken);
+    const url = baseUrl + '/api/spb/periods';
+    expect((await fetch(url)).status).toBe(200);
+    expect(readFileSync(file, 'utf8')).toBe(broken);
+    writeFileSync(file, '{invalid');
+    expect((await fetch(url)).status).toBe(500);
+    expect(readFileSync(file, 'utf8')).toBe('{invalid');
+  });
+  it('enforces SPB rules across writers and isolates malformed legacy rows', async () => {
+    const { baseUrl, dataDir } = await startServer();
+    const orderDate = '2099-01-03';
+    const address = 'kirova';
+    const items = [{ dishId: 'hot' }, { dishId: 'soup' }];
+    const dishes = [{ id: 'hot', name: 'Hot', dishType: 'hot', price: 250 },
+      { id: 'soup', name: 'Hot', category: 'Супы', price: 150 }];
+    writeFileSync(path.join(dataDir, 'menu_spb.json'), JSON.stringify({ periods: [
+      { id: 'one', name: '2099', startDate: orderDate, endDate: orderDate, items: dishes },
+      { id: 'two', name: '2099', startDate: '2099-01-04', endDate: '2099-01-05',
+        items: [{ ...dishes[0], price: 999 }, { id: 'later', dishType: 'soup' }] },
+    ] }));
+    const post = (route: string, extra = {}) => fetch(baseUrl + '/api/' + route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ employeeName: 'Test', address, orderDate, items, city: 'spb', ...extra }),
+    });
+    expect((await post('spb/orders')).status).toBe(201);
+    expect((await post('orders')).status).toBe(400);
+    for (const route of ['spb/orders', 'orders']) {
+      for (const invalid of [{}, [null], [items[0], items[0]], [...items, items[1]],
+        [items[0], { dishId: 'later' }], [items[0], { dishId: 'unknown' }]]) {
+        expect((await post(route, { employeeName: 'Other', items: invalid })).status).toBe(400);
+      }
+      expect((await post(route, { orderDate: '2098-01-01' })).status).toBe(400);
+    }
+    expect((await post('orders', { city: 'SPB' })).status).toBe(400);
+    expect((await post('orders', { city: 'spb_novaya', address: 'gollandia' })).status).toBe(400);
+    expect((await post('orders', { city: 'other', items: [null] })).status).toBe(400);
+    const file = path.join(dataDir, 'orders_spb_kirova.json');
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    expect(stored).toHaveLength(1);
+    writeFileSync(path.join(dataDir, 'orders_spb_spb.json'),
+      JSON.stringify([{ ...stored[0], id: 'legacy-city', address: 'spb' }]));
+    writeFileSync(file, JSON.stringify([...stored, { ...stored[0], id: 'bad', items: [null] },
+      { ...stored[0], id: 'bad-date', orderDate: { toString: null } },
+      { ...stored[0], id: 'historical', orderDate: '2099-01-02' }]));
+    const list = await fetch(baseUrl + '/api/spb/orders/' + orderDate + '?address=kirova');
+    expect(await list.json()).toHaveLength(1);
+    const cookie = await login(baseUrl, '/api/admin/verify', 'test-generic-code');
+    const report = await fetch(baseUrl + '/api/spb/export/excel?startDate=2099-01-02&endDate=' + orderDate + '&address=all', { headers: { cookie } });
+    expect(report.status).toBe(200);
+    const book = XLSX.read(await report.arrayBuffer());
+    expect(XLSX.utils.sheet_to_json(book.Sheets['Итого'], { header: 1 }).flat()).toContain(400);
+    const day = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1 });
+    expect(day).toContainEqual(['Всего за день:', '', '', 400]);
+    const review = XLSX.utils.sheet_to_json(book.Sheets['Проверить'], { header: 1 });
+    expect(review).toHaveLength(5);
+    expect(review).toContainEqual([orderDate, 'Санкт-Петербург', 'legacy-city', 'Не указана кофейня']);
+    expect(review).toContainEqual(['2099-01-02', 'Кирова', 'historical', 'Нет меню на дату заказа']);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toHaveLength(4);
+  });
+
+  it('keeps Omsk item metadata, grouping and audit records safe', async () => {
+    const { baseUrl, dataDir } = await startServer();
+    const api = baseUrl + '/api/omsk';
+    const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
+    const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.8' };
+    const orderDate = '2099-03-01';
+    const post = (extra: object, department = 'constructor') => fetch(api + '/orders', {
+      method: 'POST', headers, body: JSON.stringify({ employeeName: 'Test', department, address: 'office', orderDate,
+        items: [{ dishId: 'vegan_burger', category: 'vegan', ...extra }] }),
+    });
+    const saved = await post({ garnishName: 'bogus', sauceName: 'bogus' });
+    expect(saved.status).toBe(201);
+    const order = await saved.json();
+    expect(JSON.stringify(order.items)).not.toContain('bogus');
+    expect((await post({ protein: {} }, 'QA')).status).toBe(400);
+    expect((await post({}, '__proto__')).status).toBe(201);
+    const db = new Database(path.join(dataDir, 'omsk.db'));
+    try {
+      db.prepare("UPDATE orders SET orderDate = '2099-03-01?' WHERE department = '__proto__'").run();
+    } finally { db.close(); }
+    const report = await fetch(api + '/export/excel?startDate=' + orderDate + '&endDate=2099-03-02&address=all', { headers: { cookie } });
+    expect(report.status).toBe(200);
+    const book = XLSX.read(await report.arrayBuffer());
+    expect(JSON.stringify(book.Sheets)).not.toContain('bogus');
+    expect(XLSX.utils.sheet_to_json(book.Sheets['Сводка'], { header: 1 }))
+      .toContainEqual(['Пропущено некорректных заказов', 1]);
+    expect((await fetch(api + '/orders/' + order.id, { method: 'DELETE', headers: { ...headers, cookie } })).status).toBe(204);
+    const logs = await (await fetch(api + '/order-logs', { headers: { cookie } })).json();
+    expect(logs).toHaveLength(3);
+    for (const log of logs) expect(log.performedBy).toMatch(/127\.0\.0\.1|::1/);
+  });
   it('hides disabled cafes, blocks stale orders and allows restoring a cafe', async () => {
     const { baseUrl } = await startServer();
     const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
@@ -154,7 +307,7 @@ describe('admin route protection', () => {
     });
     const over = await post('office_5', first, [hot, { ...salad, dishId: 'over' }]);
     expect(over.status).toBe(400);
-    expect(await over.text()).toContain('450');
+    expect(await over.json()).toMatchObject({ error: 'Превышен лимит заказа. Измените набор блюд.' });
     expect((await post('office_5', first, [{ ...salad, dishId: 'old' }])).status).toBe(400);
     expect((await post('office_5', first, [{ ...hot, category: 'pastry' }])).status).toBe(400);
     const saved = await post('office_5', first, [hot, salad]);
@@ -272,7 +425,7 @@ describe('admin route protection', () => {
     expect(await (await replaceCurrent('Меню')).json()).toEqual({ added: 0, reused: 2, hidden: 2 });
     expect(await menu(3)).toEqual(imported);
     expect(await menu(1)).toEqual(activeMenu);
-  });
+  }, 35000);
 
   it('allows the Omsk admin to delete legacy orders at any date or address without cancellation tokens', async () => {
     const { baseUrl, dataDir } = await startServer();

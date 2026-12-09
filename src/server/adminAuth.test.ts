@@ -29,6 +29,19 @@ afterEach(async () => {
 });
 
 describe('createAdminAuth', () => {
+  it('accepts a shared code while keeping the two sessions independent', async () => {
+    const { baseUrl } = await startApp({ codes: { omsk: 'shared', generic: 'shared' }, secureCookies: false });
+    for (const [scope, other] of [['omsk', 'generic'], ['generic', 'omsk']]) {
+      const login = await fetch(`${baseUrl}/${scope}/verify`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'shared' }),
+      });
+      expect(login.status).toBe(200);
+      const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
+      expect((await fetch(`${baseUrl}/${scope}/private`, { headers })).status).toBe(200);
+      expect((await fetch(`${baseUrl}/${other}/private`, { headers })).status).toBe(401);
+    }
+  });
   it('does not authenticate when a configured code is missing, empty, or wrong', async () => {
     const { baseUrl } = await startApp({ codes: { omsk: 'omsk-secret', generic: 'generic-secret' }, secureCookies: false });
     for (const [path, code] of [['/omsk/verify', undefined], ['/omsk/verify', ''], ['/generic/verify', 'wrong']] as const) {

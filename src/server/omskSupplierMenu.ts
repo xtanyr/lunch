@@ -1,4 +1,3 @@
-import XLSX from 'xlsx';
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 
@@ -25,6 +24,7 @@ function quantity(value: unknown, unit: RegExp) {
 
 function nutrition(value: unknown) {
   const content = clean(value).toLowerCase();
+  if (content.length > 512) throw Error('Слишком длинная строка КБЖУ.');
   const number = '(\\d+(?:[.,]\\d+)?)';
   const nutrient = (label: string) => {
     const match = content.match(new RegExp(label + '\\s*[:=]?\\s*' + number))
@@ -52,16 +52,8 @@ export interface SupplierDish {
   isVegetarian: number;
 }
 
-export function readSupplierMenu(buffer: Buffer, selected?: string) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) throw Error('Ожидается книга Excel (.xlsx).');
-  const sheets = XLSX.read(buffer, { bookSheets: true }).SheetNames;
-  const sheet = selected ?? sheets[0];
-  if (!sheets.includes(sheet)) throw Error('Лист отсутствует в книге.');
+export function readSupplierMenu({ sheets, sheet, rows }: { sheets: string[]; sheet: string; rows: unknown[][] }) {
   const result = { sheets, sheet, items: [] as SupplierDish[], errors: [] as string[] };
-  const ws = XLSX.read(buffer, { sheets: [sheets.indexOf(sheet)] }).Sheets[sheet];
-  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
-  if (range.e.r >= 10000 || range.e.c >= 256) throw Error('Слишком большой диапазон на листе меню.');
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: true, range: 0 });
   const headerIndex = rows.findIndex(r => r.some(c => key(c) === 'состав') && r.some(c => key(c) === 'цена'));
   const headers = (rows[headerIndex] ?? []).map(key);
   const [composition, grams, price, facts] = [headers.indexOf('состав'), headers.indexOf('граммовка'),

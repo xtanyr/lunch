@@ -1,4 +1,5 @@
 import express from 'express';
+import { validItems, validOrder, spbDishes } from './src/server/orderValidation.ts';
 import fs from 'fs';
 import path from 'path';
 import cors from 'cors';
@@ -8,12 +9,13 @@ import { computeCurrentOrderTotal } from './src/server/omskExport.ts';
 import { MAX_ORDER_PRICE, omskDishPrice, sumPrices } from './src/utils/omskPricing.ts';
 import dotenv from 'dotenv';
 import { createAdminAuth } from './src/server/adminAuth.ts';
-import { readSupplierMenu, saveSupplierMenu } from './src/server/omskSupplierMenu.ts';
+import { parseWorkbook } from './src/server/parseWorkbook.mjs';
+import { saveSupplierMenu } from './src/server/omskSupplierMenu.ts';
 import { createOrderDeletionToken, matchesOrderDeletionToken } from './src/server/orderDeletion.ts';
 
 dotenv.config();
 
-const GENERIC_ADMIN_CODE = process.env.GENERIC_ADMIN_CODE;
+const sharedAdminCode = process.env.LUNCH_ADMIN_CODE;
 import { 
   initOmskDatabase, 
   getOrdersByDate, 
@@ -76,14 +78,17 @@ const trustedProxyAddresses = process.env.LUNCH_TRUST_PROXY
   ?.split(',')
   .map(address => address.trim())
   .filter(Boolean);
-app.set('trust proxy', trustedProxyAddresses?.length ? trustedProxyAddresses : 'loopback');
+app.set('trust proxy', trustedProxyAddresses?.length ? trustedProxyAddresses : false);
 const DATA_DIR = path.resolve(process.env.LUNCH_DATA_DIR || path.join(__dirname, 'data'));
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const MENU_FILE = path.join(DATA_DIR, 'menu.json');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const DISABLED_DATES_FILE = path.join(DATA_DIR, 'disabled_dates.json');
 const adminAuth = createAdminAuth({
-  codes: { omsk: process.env.OMSK_ADMIN_CODE, generic: GENERIC_ADMIN_CODE },
+  codes: {
+    omsk: process.env.OMSK_ADMIN_CODE ?? sharedAdminCode,
+    generic: process.env.GENERIC_ADMIN_CODE ?? sharedAdminCode,
+  },
   secureCookies: process.env.NODE_ENV === 'production',
 });
 const requireOmskAdmin = adminAuth.require('omsk');
@@ -118,7 +123,9 @@ function readSpbMenuData() {
   }
   const data = fs.readFileSync(file, 'utf-8');
   try {
-    const parsed = JSON.parse(data);
+    // Legacy period files can be missing a comma between adjacent period objects.
+    // Recover only this known syntax error in memory. Never reset a damaged menu.
+    const parsed = JSON.parse(data.replace(/^(\s*\})\s*\n(?=\s*\{\s*"id"\s*:\s*"p\d+")/gm, '$1,\n'));
     
     // Migration: if old format {items, sides}, convert to period-based
     if (parsed.items && !parsed.periods) {
@@ -189,10 +196,8 @@ function readSpbMenuData() {
   }
 
   return parsed;
-  } catch {
-    const defaultSpbMenu = generateSpbDefaultMenu();
-    fs.writeFileSync(file, JSON.stringify(defaultSpbMenu, null, 2));
-    return defaultSpbMenu;
+  } catch (cause) {
+    throw new Error('Cannot read the SPB menu. Original file preserved.', { cause });
   }
 }
 
@@ -523,6 +528,7 @@ app.get('/api/omsk/orders/last', (req, res) => {
       }
     }
     
+    if (!validItems(items)) return res.json(null);
     res.json({
       id: order.id,
       employeeName: order.employeeName,
@@ -567,8 +573,8 @@ function resolveGarnishSauceNames(item, garnishes, sauces) {
   const sauceItem = item.sauce
     ? sauces.find((s) => s.id === item.sauce || s.name === item.sauce)
     : null;
-  const garnishName = garnishItem?.name || item.garnishName || item.garnish || '';
-  const sauceName = sauceItem?.name || item.sauceName || item.sauce || '';
+  const garnishName = item.garnish ? (garnishItem?.name || item.garnishName || item.garnish) : '';
+  const sauceName = item.sauce ? (sauceItem?.name || item.sauceName || item.sauce) : '';
   return { garnishName, sauceName };
 }
 
@@ -632,12 +638,15 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch orders from database' });
     }
     
+    const originalCount = orders.length;
+    orders = orders.filter(order => validOrder(order) && order.items.length);
+    const skippedOrders = originalCount - orders.length;
     for (const order of orders) {
       order.totalPrice = computeCurrentOrderTotal(order, priceMaps);
     }
     
     // Group orders by date
-    const ordersByDate = {};
+    const ordersByDate = Object.create(null);
     orders.forEach(order => {
       if (!ordersByDate[order.orderDate]) {
         ordersByDate[order.orderDate] = [];
@@ -653,7 +662,7 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
       const dayOrders = ordersByDate[date];
       
       // Group orders by address
-      const ordersByAddress = {};
+      const ordersByAddress = Object.create(null);
       dayOrders.forEach(order => {
         const addr = order.address || 'unknown';
         if (!ordersByAddress[addr]) {
@@ -677,7 +686,7 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
         
         if (isOfficeAddress) {
           // Group orders by department for office addresses
-          const ordersByDepartment = {};
+          const ordersByDepartment = Object.create(null);
           addressOrders.forEach(order => {
             const dept = order.department || 'Без отдела';
             if (!ordersByDepartment[dept]) {
@@ -694,9 +703,9 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
             excelData.push([dept]);
             
             // Track all items for department summary
-            const dishSummary = {};
-            const garnishSummary = {};
-            const sauceSummary = {};
+            const dishSummary = Object.create(null);
+            const garnishSummary = Object.create(null);
+            const sauceSummary = Object.create(null);
             let deptTotal = 0;
             
             deptOrders.forEach(order => {
@@ -734,9 +743,9 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
         } else {
           // Non-office addresses - simplified format
           // Track all items for summary
-          const dishSummary = {};
-          const garnishSummary = {};
-          const sauceSummary = {};
+          const dishSummary = Object.create(null);
+          const garnishSummary = Object.create(null);
+          const sauceSummary = Object.create(null);
           
           let addressTotal = 0;
           
@@ -776,9 +785,9 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
       });
       
       // Day totals — same combine rules as per-address summaries (garnishInSameBox)
-      const dayDishSummary = {};
-      const dayGarnishSummary = {};
-      const daySauceSummary = {};
+      const dayDishSummary = Object.create(null);
+      const dayGarnishSummary = Object.create(null);
+      const daySauceSummary = Object.create(null);
       
       dayOrders.forEach(order => {
         if (!order.items || !Array.isArray(order.items)) return;
@@ -819,9 +828,9 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
     allDates.forEach(date => summaryData[0].push(date));
     summaryData[0].push('ИТОГО');
 
-    const addressDailyTotals = {}; // { address: { date: total, date: total, ... }, ... }
-    const addressGrandTotals = {}; // { address: grandTotal, ... }
-    const dailyGrandTotals = {}; // { date: total, ... }
+    const addressDailyTotals = Object.create(null); // { address: { date: total, date: total, ... }, ... }
+    const addressGrandTotals = Object.create(null); // { address: grandTotal, ... }
+    const dailyGrandTotals = Object.create(null); // { date: total, ... }
     let overallGrandTotal = 0;
 
     // Initialize dailyGrandTotals
@@ -834,7 +843,7 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
       const totalPrice = order.totalPrice;
 
       if (!addressDailyTotals[addr]) {
-        addressDailyTotals[addr] = {};
+        addressDailyTotals[addr] = Object.create(null);
         allDates.forEach(date => addressDailyTotals[addr][date] = 0);
       }
       addressDailyTotals[addr][orderDate] = sumPrices(addressDailyTotals[addr][orderDate], totalPrice);
@@ -860,6 +869,7 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
     summaryData.push(dailyTotalRow);
 
     // Create summary worksheet
+    if (skippedOrders) summaryData.push(['Пропущено некорректных заказов', skippedOrders]);
     const summaryWorksheet = XLSX.utils.aoa_to_sheet(summaryData);
     const summaryCols = [{ wch: 25 }]; // Width for 'Наименование' column
     for (let i = 0; i < allDates.length + 1; i++) { // +1 for 'ИТОГО' column
@@ -955,34 +965,41 @@ function priceOmskOrder(requested) {
     const slot = category === 'broth' ? 'soup' : category;
     if (selected.has(slot)) return { error: 'Выберите одно блюдо в каждом разделе.' };
     selected.add(slot);
-    const priced = { ...item, dishName: dish.name, price: omskDishPrice(dish, category) };
+    const { protein, carbs, fats, grams, calories } = dish;
+    const priced = { dishId: dish.id, category, dishName: dish.name, price: omskDishPrice(dish, category) };
+    for (const [field, value] of Object.entries({ protein, carbs, fats, grams, calories })) {
+      if (item[field] != null && value != null) priced[field] = value;
+    }
     if (item.garnish) {
       const garnish = garnishes.find(g => g.id === item.garnish);
       if (!garnish || category !== 'hot' || dish.noGarnish) return stale;
-      priced.garnishName = garnish.name;
+      Object.assign(priced, { garnish: garnish.id, garnishName: garnish.name,
+        garnishInSameBox: item.garnishInSameBox === true, garnishComposition: garnish.composition,
+        garnishGrams: garnish.grams, garnishCalories: garnish.calories });
     }
     if (item.sauce) {
       const sauce = sauces.find(s => s.id === item.sauce);
       if (!sauce || !['hot', 'vegan', 'other'].includes(category)) return stale;
-      priced.sauceName = sauce.name;
+      Object.assign(priced, { sauce: sauce.id, sauceName: sauce.name, sauceComposition: sauce.composition,
+        sauceGrams: sauce.grams, sauceCalories: sauce.calories });
     }
     items.push(priced);
   }
   if (selected.has('pastry') && !selected.has('soup')) return { error: 'Выпечка доступна с супом или бульоном.' };
   const totalPrice = sumPrices(...items.map(item => item.price));
-  if (totalPrice > MAX_ORDER_PRICE) return { error: `Сумма заказа превышает лимит ${MAX_ORDER_PRICE} ₽.` };
+  if (totalPrice > MAX_ORDER_PRICE) return { error: 'Превышен лимит заказа. Измените набор блюд.' };
   return { items, totalPrice };
 }
 
 app.post('/api/omsk/orders', express.json(), (req, res) => {
-  const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket?.remoteAddress || 'unknown';
+  const clientIp = req.ip;
   
   if (!omskDbReady) {
     return res.status(503).json({ error: 'Omsk database not available' });
   }
-  const { employeeName, department, orderDate, items: requested, address, floor } = req.body;
+  const { employeeName, department, orderDate, items: requested, address, floor } = req.body ?? {};
   
-  if (!employeeName || !orderDate || !Array.isArray(requested) || !requested.length || typeof address !== 'string') {
+  if (!validOrder(req.body) || !requested.length || typeof address !== 'string') {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
@@ -1040,7 +1057,7 @@ app.delete('/api/omsk/orders/:id', (req, res) => {
     return res.status(503).json({ error: 'Omsk database not available' });
   }
   const { id } = req.params;
-  const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket?.remoteAddress || 'unknown';
+  const clientIp = req.ip;
   try {
     // Get order details before deletion for logging
     const orderStmt = omskDb.prepare('SELECT employeeName, department, items, cancellationTokenHash FROM orders WHERE id = ?');
@@ -1806,7 +1823,7 @@ app.delete('/api/omsk/sauces/:id', requireOmskAdmin, (req, res) => {
 
 // Excel import for garnishes and sauces
 app.post('/api/omsk/import/supplier/:action', requireOmskAdmin,
-  express.raw({ type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', limit: '10mb' }), (req, res) => {
+  express.raw({ type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', limit: '10mb' }), async (req, res) => {
     const { action } = req.params;
     if (!['preview', 'apply'].includes(action)) return res.sendStatus(404);
     if (!omskDbReady) return res.status(503).json({ error: 'База меню недоступна.' });
@@ -1817,7 +1834,7 @@ app.post('/api/omsk/import/supplier/:action', requireOmskAdmin,
     }
     let preview;
     try {
-      preview = readSupplierMenu(req.body, sheet);
+      preview = await parseWorkbook(req.body, 'supplier', sheet);
     } catch {
       return res.status(400).json({ error: 'Не удалось прочитать лист. Проверьте файл .xlsx и повторите загрузку.' });
     }
@@ -1834,23 +1851,21 @@ app.post('/api/omsk/import/supplier/:action', requireOmskAdmin,
     }
   });
 
-app.post('/api/omsk/import/garnishes-sauces', requireOmskAdmin, express.raw({ type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', limit: '10mb' }), (req, res) => {
+app.post('/api/omsk/import/garnishes-sauces', requireOmskAdmin, express.raw({ type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', limit: '10mb' }), async (req, res) => {
   if (!omskDbReady) {
     return res.status(503).json({ error: 'Omsk database not available' });
   }
 
+  let parsed;
   try {
-    const buffer = req.body;
-    const workbook = XLSX.read(buffer, { type: 'buffer' });
+    parsed = await parseWorkbook(req.body, 'sides');
+  } catch {
+    return res.status(400).json({ error: 'Не удалось прочитать файл .xlsx. Проверьте формат и размер таблицы.' });
+  }
+  try {
     const result = { garnishes: [], sauces: [], errors: [] };
-
-    // Parse garnishes sheet (Гарниры)
-    const garnishesSheet = workbook.SheetNames.find(name => 
-      name.toLowerCase().includes('гарнир') || name.toLowerCase().includes('garnish')
-    );
-    
-    if (garnishesSheet) {
-      const garnishesData = XLSX.utils.sheet_to_json(workbook.Sheets[garnishesSheet]);
+    const { garnishesData, saucesData } = parsed;
+    if (garnishesData.length) {
       const garnishes = garnishesData.map((row, index) => ({
         id: row.id || `garnish_imported_${Date.now()}_${index}`,
         name: row.name || row['Название'] || row['Наименование'] || '',
@@ -1866,13 +1881,7 @@ app.post('/api/omsk/import/garnishes-sauces', requireOmskAdmin, express.raw({ ty
       }
     }
 
-    // Parse sauces sheet (Соусы)
-    const saucesSheet = workbook.SheetNames.find(name => 
-      name.toLowerCase().includes('соус') || name.toLowerCase().includes('sauce')
-    );
-    
-    if (saucesSheet) {
-      const saucesData = XLSX.utils.sheet_to_json(workbook.Sheets[saucesSheet]);
+    if (saucesData.length) {
       const sauces = saucesData.map((row, index) => ({
         id: row.id || `sauce_imported_${Date.now()}_${index}`,
         name: row.name || row['Название'] || row['Наименование'] || '',
@@ -2425,14 +2434,14 @@ app.get('/api/spb/orders/:date', (req, res) => {
     return res.status(400).json({ error: 'Address is required' });
   }
   const orders = readOrders(address, 'spb')
-    .filter(order => order.orderDate === date && (!order.address || order.address === address))
+    .filter(order => validOrder(order) && order.orderDate === date && (!order.address || order.address === address))
     .map(order => withoutCancellationTokenHash(order.address ? order : { ...order, address }));
   res.json(orders);
 });
 
 app.post('/api/spb/orders', express.json(), (req, res) => {
-  const { employeeName, department, orderDate, items, address, floor } = req.body;
-  if (!employeeName || !orderDate || !items || typeof address !== 'string') {
+  const { employeeName, department, orderDate, items, address, floor } = req.body ?? {};
+  if (!validOrder(req.body) || typeof address !== 'string' || !address.trim()) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
   
@@ -2442,17 +2451,21 @@ app.post('/api/spb/orders', express.json(), (req, res) => {
     return res.status(400).json({ error: disabledRange.message });
   }
   
+  if (!CITY_ADDRESSES.spb.some(a => a.id === address)) return res.sendStatus(400);
   // Validate that order date has a menu period
   const period = getSpbPeriodForDate(orderDate);
   if (!period) {
     return res.status(400).json({ error: 'Невозможно сделать заказ на эту дату: меню не определено' });
   }
   
+  if (!spbDishes(items, period)) {
+    return res.status(400).json({ error: 'Выберите горячее и суп или салат из меню на эту дату.' });
+  }
   const orders = readOrders(address, 'spb');
   
   // Check if person with same name already has an order for the same day at this address
   const existingOrder = orders.find(order => 
-    order.employeeName === employeeName && 
+    order?.employeeName === employeeName &&
     order.orderDate === orderDate
   );
   
@@ -2482,7 +2495,7 @@ app.delete('/api/spb/orders/:id', (req, res) => {
   const { id } = req.params;
   const { address } = req.query;
   let orders = readOrders(address, 'spb');
-  const order = orders.find(item => item.id === id);
+  const order = orders.find(item => item?.id === id);
   const isAdmin = adminAuth.hasSession(req, 'generic');
   const cancellationToken = req.headers['x-order-cancellation-token'];
   if (!isAdmin && (!order || !matchesOrderDeletionToken(cancellationToken, order.cancellationTokenHash))) {
@@ -2491,7 +2504,7 @@ app.delete('/api/spb/orders/:id', (req, res) => {
   if (!order) {
     return res.status(404).json({ error: 'Order not found' });
   }
-  orders = orders.filter(item => item.id !== id);
+  orders = orders.filter(item => item?.id !== id);
   writeOrders(orders, address, 'spb');
   res.status(204).end();
 });
@@ -2506,37 +2519,55 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
   
   try {
     // Create address name lookup
-    let addressMap = {};
+    const addressMap = Object.create(null);
     (CITY_ADDRESSES.spb || []).forEach(addr => {
       addressMap[addr.id] = addr.label;
     });
     
     // Load SPB menu data to get dish names and prices
     const menuData = readSpbMenuData();
-    const dishMap = {};
-    menuData.periods.forEach(period => {
-      (period.items || []).forEach(dish => {
-        dishMap[dish.id] = { name: dish.name, price: dish.price || 225 };
-      });
-    });
+    const unverified = [['Дата', 'Адрес', 'Заказ', 'Причина исключения из итогов']];
     
     // Get all orders from all SPB addresses for the date range
     const allOrders = [];
-    const addressesToFetch = address === 'all' ? (CITY_ADDRESSES.spb || []).map(a => a.id) : [address];
+    const addressesToFetch = !address || address === 'all' ? CITY_ADDRESSES.spb.map(a => a.id) : [address];
+    if (addressesToFetch.some(addr => typeof addr !== 'string' || !Object.hasOwn(addressMap, addr))) {
+      return res.status(400).json({ error: 'Неизвестный адрес' });
+    }
+    // Older clients saved orders under the city ID without a specific cafe.
+    // Show them for reconciliation only, never as an additional delivery point.
+    if ((!address || address === 'all') && !Object.hasOwn(addressMap, 'spb')) addressesToFetch.push('spb');
     
     addressesToFetch.forEach(addr => {
       const orders = readOrders(addr, 'spb');
       orders.forEach(order => {
-        if (order.orderDate >= startDate && order.orderDate <= endDate) {
-          allOrders.push(order);
+        if (typeof order?.orderDate === 'string' && (order.orderDate < startDate || order.orderDate > endDate)) return;
+        const orderId = typeof order?.id === 'string' ? order.id.slice(0, 100) : '';
+        const addressName = addressMap[addr] || String(addr);
+        if (!validOrder(order)) {
+          unverified.push(['', addressName, orderId, 'Повреждённые данные заказа']);
+          return;
         }
+        if (!Object.hasOwn(addressMap, addr)) {
+          unverified.push([order.orderDate, 'Санкт-Петербург', orderId, 'Не указана кофейня']);
+          return;
+        }
+        const period = menuData.periods.find(p => order.orderDate >= p.startDate && order.orderDate <= p.endDate);
+        const dishes = spbDishes(order.items, period, true);
+        if (!dishes || (order.address && order.address !== addr)) {
+          const reason = !period ? 'Нет меню на дату заказа' :
+            !dishes ? 'Состав не соответствует меню' : 'Адрес не совпадает';
+          unverified.push([order.orderDate, addressName, orderId, reason]);
+          return;
+        }
+        allOrders.push({ ...order, address: addr, dishes });
       });
     });
     
     console.log('SPB Export: Found', allOrders.length, 'orders for date range', startDate, 'to', endDate);
     
     // Group orders by date
-    const ordersByDate = {};
+    const ordersByDate = Object.create(null);
     allOrders.forEach(order => {
       if (!ordersByDate[order.orderDate]) {
         ordersByDate[order.orderDate] = [];
@@ -2552,7 +2583,7 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
       const dayOrders = ordersByDate[date];
       
       // Group orders by address
-      const ordersByAddress = {};
+      const ordersByAddress = Object.create(null);
       dayOrders.forEach(order => {
         const addr = order.address || 'unknown';
         if (!ordersByAddress[addr]) {
@@ -2564,7 +2595,7 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
       const excelData = [];
       
       // Track dish totals for the day
-      const dishDayTotals = {};
+      const dishDayTotals = Object.create(null);
       
       // Process each address
       Object.keys(ordersByAddress).sort().forEach(addr => {
@@ -2575,32 +2606,21 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
         excelData.push([addressName]);
         
         // Track all items for summary
-        const dishSummary = {};
+        const dishSummary = Object.create(null);
         let addressTotal = 0;
         
         // Process all orders to collect summaries
         addressOrders.forEach(order => {
-          if (!order.items || !Array.isArray(order.items)) return;
-          
-          order.items.forEach(item => {
-            // Get dish info from dishId
-            const dishInfo = dishMap[item.dishId] || { name: item.dishId || 'Unknown dish', price: 225 };
+          order.dishes.forEach(dishInfo => {
             const dishName = dishInfo.name;
-            const dishPrice = dishInfo.price;
+            const dishPrice = dishInfo.price ?? 225;
             
-            // Track dish summary with price
-            if (!dishSummary[dishName]) {
-              dishSummary[dishName] = { quantity: 0, price: dishPrice };
+            const key = JSON.stringify([dishName, dishPrice]);
+            for (const totals of [dishSummary, dishDayTotals]) {
+              totals[key] ??= { dishName, quantity: 0, price: dishPrice };
+              totals[key].quantity++;
             }
-            dishSummary[dishName].quantity += 1;
             addressTotal += dishPrice;
-            
-            // Track day totals
-            const dayKey = dishName;
-            if (!dishDayTotals[dayKey]) {
-              dishDayTotals[dayKey] = { dishName: dishName, quantity: 0, price: dishPrice };
-            }
-            dishDayTotals[dayKey].quantity += 1;
           });
         });
         
@@ -2608,9 +2628,9 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
         excelData.push(['Итого:']);
         
         // Add dishes summary with prices
-        Object.keys(dishSummary).sort().forEach(dishName => {
-          const summary = dishSummary[dishName];
-          excelData.push([dishName, summary.quantity, summary.price, summary.quantity * summary.price]);
+        Object.keys(dishSummary).sort().forEach(key => {
+          const summary = dishSummary[key];
+          excelData.push([summary.dishName, summary.quantity, summary.price, summary.quantity * summary.price]);
         });
         
         excelData.push(['Всего:', '', '', addressTotal]);
@@ -2621,11 +2641,11 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
       // Add totals for the day
       excelData.push(['Итого по блюдам за день']);
       let dayTotal = 0;
-      Object.keys(dishDayTotals).sort().forEach(dishName => {
-        const dayDish = dishDayTotals[dishName];
+      Object.keys(dishDayTotals).sort().forEach(key => {
+        const dayDish = dishDayTotals[key];
         const dishTotal = dayDish.quantity * dayDish.price;
         dayTotal += dishTotal;
-        excelData.push([dishName, dayDish.quantity, dayDish.price, dishTotal]);
+        excelData.push([dayDish.dishName, dayDish.quantity, dayDish.price, dishTotal]);
       });
       excelData.push(['Всего за день:', '', '', dayTotal]);
       
@@ -2642,9 +2662,9 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
     allDates.forEach(date => summaryData[0].push(date));
     summaryData[0].push('ИТОГО');
 
-    const addressDailyTotals = {}; // { address: { date: total, date: total, ... }, ... }
-    const addressGrandTotals = {}; // { address: grandTotal, ... }
-    const dailyGrandTotals = {}; // { date: total, ... }
+    const addressDailyTotals = Object.create(null); // { address: { date: total, date: total, ... }, ... }
+    const addressGrandTotals = Object.create(null); // { address: grandTotal, ... }
+    const dailyGrandTotals = Object.create(null); // { date: total, ... }
     let overallGrandTotal = 0;
 
     // Initialize dailyGrandTotals
@@ -2656,16 +2676,10 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
       const orderDate = order.orderDate;
       
       // Calculate order total
-      let orderTotal = 0;
-      if (order.items && Array.isArray(order.items)) {
-        order.items.forEach(item => {
-          const dishInfo = dishMap[item.dishId] || { price: 225 };
-          orderTotal += dishInfo.price || 225;
-        });
-      }
+      const orderTotal = order.dishes.reduce((sum, dish) => sum + (dish.price ?? 225), 0);
 
       if (!addressDailyTotals[addr]) {
-        addressDailyTotals[addr] = {};
+        addressDailyTotals[addr] = Object.create(null);
         allDates.forEach(date => addressDailyTotals[addr][date] = 0);
       }
       addressDailyTotals[addr][orderDate] += orderTotal;
@@ -2691,6 +2705,12 @@ app.get('/api/spb/export/excel', requireGenericAdmin, (req, res) => {
     summaryData.push(dailyTotalRow);
 
     // Create summary worksheet
+    if (unverified.length > 1) {
+      summaryData.push(['Вне итогов (см. лист «Проверить»)', unverified.length - 1]);
+      const review = XLSX.utils.aoa_to_sheet(unverified);
+      review['!cols'] = [15, 30, 35, 40].map(wch => ({ wch }));
+      XLSX.utils.book_append_sheet(workbook, review, 'Проверить');
+    }
     const summaryWorksheet = XLSX.utils.aoa_to_sheet(summaryData);
     const summaryCols = [{ wch: 25 }]; // Width for 'Наименование' column
     for (let i = 0; i < allDates.length + 1; i++) { // +1 for 'ИТОГО' column
@@ -2742,16 +2762,18 @@ app.put('/api/spb/disabled-dates', requireGenericAdmin, express.json(), (req, re
 app.get('/api/orders/:date', (req, res) => {
   const { address, city } = req.query;
   const { date } = req.params;
-  const orders = readOrders(address, city).filter(o => o.orderDate === date);
+  const orders = readOrders(address, city).filter(o => validOrder(o) && o.orderDate === date);
   res.json(orders.map(withoutCancellationTokenHash));
 });
 
 app.post('/api/orders', express.json(), (req, res) => {
-  const { employeeName, department, orderDate, items, address, city } = req.body;
-  if (!employeeName || !orderDate || !items || typeof address !== 'string') {
+  const { employeeName, department, orderDate, items, address, city } = req.body ?? {};
+  if (!validOrder(req.body) || typeof address !== 'string' || !address.trim()) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
+  // A city cannot contain the filename separator or alias the dedicated SPB store.
+  if (city != null && (!/^[a-z0-9]+$/.test(city) || city === 'spb')) return res.sendStatus(400);
   if ((!city || city === 'omsk') && omskCafes.some(cafe => cafe.id === address)) {
     if (!omskDbReady) return res.sendStatus(503);
     if (!isCafeEnabled(address)) return res.status(409).json(unavailableAddress);
@@ -2785,7 +2807,7 @@ app.delete('/api/orders/:id', (req, res) => {
   const { id } = req.params;
   const { address, city } = req.query;
   let orders = readOrders(address, city);
-  const order = orders.find(item => item.id === id);
+  const order = orders.find(item => item?.id === id);
   const isAdmin = adminAuth.hasSession(req, 'generic');
   const cancellationToken = req.headers['x-order-cancellation-token'];
   if (!isAdmin && (!order || !matchesOrderDeletionToken(cancellationToken, order.cancellationTokenHash))) {
@@ -2794,7 +2816,7 @@ app.delete('/api/orders/:id', (req, res) => {
   if (!order) {
     return res.status(404).json({ error: 'Order not found' });
   }
-  orders = orders.filter(item => item.id !== id);
+  orders = orders.filter(item => item?.id !== id);
   writeOrders(orders, address, city);
   res.status(204).end();
 });

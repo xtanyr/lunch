@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { validItems } from './server/orderValidation';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -991,10 +992,8 @@ function parseOrderItems(order: any) {
   const publicOrder = { ...order };
   delete publicOrder.cancellationTokenHash;
   try {
-    return {
-      ...publicOrder,
-      items: JSON.parse(order.items)
-    };
+    const items = JSON.parse(order.items);
+    return { ...publicOrder, items: validItems(items) ? items : [] };
   } catch (error) {
     console.error('Error parsing order items:', error);
     return { ...publicOrder, items: [] };

@@ -1480,50 +1480,16 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         </div>
       )}
 
-      {/* Price Summary */}
-      <div
-        className="p-4 rounded-lg"
-        style={{
-          backgroundColor: palette.colors.cardBg,
-          border: `2px solid ${palette.colors.border}`
-        }}
-      >
-        <div className="flex justify-between items-center mb-2">
-          <span className="font-semibold" style={{ color: palette.colors.text }}>Итого:</span>
-          <span
-            className="text-2xl font-bold"
-            style={{
-              color: totalPrice > MAX_ORDER_PRICE ? '#ef4444' : palette.colors.primary
-            }}
-          >
-            {totalPrice.toLocaleString('ru-RU')} из {MAX_ORDER_PRICE} ₽
-          </span>
+      {(validationError || totalPrice > MAX_ORDER_PRICE || isOrderingDisabled || hasOrderedToday) && (
+        <div role="alert" className="space-y-2 text-red-500 text-sm">
+          {validationError && <div>{validationError}</div>}
+          {totalPrice > MAX_ORDER_PRICE && <div>Превышен лимит заказа. Измените набор блюд.</div>}
+          {isOrderingDisabled && (
+            <div className="font-semibold">{orderDateBlock.message || 'Прием заказов временно недоступен'}</div>
+          )}
+          {hasOrderedToday && <div className="font-semibold">Вы уже сделали заказ на этот день</div>}
         </div>
-
-        {validationError && (
-          <div className="mt-2 text-red-500 text-sm">
-            {validationError}
-          </div>
-        )}
-
-        {totalPrice > MAX_ORDER_PRICE && (
-          <div className="mt-2 text-red-500 text-sm">
-            Превышена максимальная сумма заказа!
-          </div>
-        )}
-
-        {isOrderingDisabled && (
-          <div className="mt-2 text-red-500 text-sm font-semibold">
-            {orderDateBlock.message || 'Прием заказов временно недоступен'}
-          </div>
-        )}
-
-        {hasOrderedToday && (
-          <div className="mt-2 text-red-500 text-sm font-semibold">
-            Вы уже сделали заказ на этот день
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Quick Reorder Button */}
       {savedOrder && savedOrder.items && savedOrder.items.length > 0 && (
