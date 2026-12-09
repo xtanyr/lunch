@@ -4,6 +4,7 @@ import { CITY_ADDRESSES, FLOOR_10_DEPARTMENTS, FLOOR_14_DEPARTMENTS, FLOOR_5_DEP
 import { SkeletonForm } from './ui/Skeleton';
 import { getLastOrder, setLastOrder } from '../utils/localStorage';
 import { buildRandomOrderItems } from '../utils/omskRandomOrder';
+import { MAX_ORDER_PRICE, omskDishPrice, sumPrices } from '../utils/omskPricing';
 import { getDisabledRanges, getSelectedDateBlockInfo } from '../utils/orderDateBlock';
 
 // Types for the new Omsk ordering system
@@ -54,6 +55,7 @@ interface OmskOrderFormProps {
   onSubmit: () => void;
   isSubmitting: boolean;
   selectedAddress?: string;
+  onAddressDisabled?: (address: string) => void;
   onNotification?: (type: 'success' | 'error', message: string) => void;
   onRandomComplete?: (date: string) => void;
   onOrderCreated?: (order: any) => void;
@@ -80,27 +82,13 @@ const fetchOmskMenu = async () => {
   return { weekMenu, veganItems: vegan, otherItems: other, garnishes, sauces, pastries, disabledDates: disabled };
 };
 
-const MAX_ORDER_PRICE = 450;
-
-// Price by category (rubles)
-const CATEGORY_PRICES: Record<string, number> = {
-  soup: 250,
-  broth: 200,
-  hot: 250,
-  salad: 200,
-  vegan: 200,
-  other: 200,
-  pastry: 0, // Free with soup/broth
-  garnish: 0, // Free with hot
-  sauce: 0 // Free with hot
-};
-
 const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
   currentOrder,
   setCurrentOrder,
   onSubmit,
   isSubmitting,
   selectedAddress = 'office',
+  onAddressDisabled,
   onNotification,
   onRandomComplete,
   onOrderCreated,
@@ -133,7 +121,10 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     if (selectedAddress !== 'office' && coffeeShop) {
       setCurrentOrder((prev: any) => ({ ...prev, department: coffeeShop, address: selectedAddress }));
     } else if (selectedAddress === 'office') {
-      setCurrentOrder((prev: any) => ({ ...prev, address: selectedAddress }));
+      setCurrentOrder((prev: any) => ({
+        ...prev, address: selectedAddress,
+        department: prev.address?.startsWith('office') ? prev.department : '',
+      }));
     }
   }, [selectedAddress, setCurrentOrder]);
 
@@ -227,6 +218,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             });
             const response = await fetch(`/api/omsk/can-order?${params}`);
             const data = await response.json();
+            if (data.code === 'ADDRESS_DISABLED') onAddressDisabled?.(selectedAddress);
             return data.canOrder === true;
           })
         );
@@ -238,7 +230,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     };
 
     checkIfUserOrdered();
-  }, [currentOrder.employeeName, currentOrder.department, selectedDates, selectedAddress]);
+  }, [currentOrder.employeeName, currentOrder.department, selectedDates, selectedAddress, onAddressDisabled]);
 
   // Match server: block when all selected dates fall in disabled ranges (see POST /api/omsk/orders)
   const orderDateBlock = getSelectedDateBlockInfo(selectedDates, disabledDates);
@@ -250,99 +242,17 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
   const hotDishes = weekMenu.filter(d => d.category === 'hot');
   const saladDishes = weekMenu.filter(d => d.category === 'salad');
 
-  // Calculate total price based on category
-  const calculateTotal = () => {
-    let total = 0;
-    if (selectedSoup) total += CATEGORY_PRICES[selectedSoup.category] || 0;
-    if (selectedPastry) total += 0; // Pastry is free with soup/broth
-    if (selectedHotDish) total += CATEGORY_PRICES.hot || 0;
-    if (selectedSalad) total += CATEGORY_PRICES.salad || 0;
-    if (selectedVegan) total += CATEGORY_PRICES.vegan || 0;
-    if (selectedOther) total += CATEGORY_PRICES.other || 0;
-    return total;
-  };
-
-  const totalPrice = calculateTotal();
+  const totalPrice = sumPrices(
+    omskDishPrice(selectedSoup, selectedSoup?.category ?? 'soup'),
+    omskDishPrice(selectedHotDish, 'hot'), omskDishPrice(selectedSalad, 'salad'),
+    omskDishPrice(selectedVegan, 'vegan'), omskDishPrice(selectedOther, 'other'),
+  );
   const hasAnySelection = selectedSoup || selectedHotDish || selectedSalad || selectedVegan || selectedOther || !!selectedPastry || selectedGarnish || selectedHotSauce || selectedVeganSauce || selectedOtherSauce;
   const canSubmit = hasAnySelection && totalPrice <= MAX_ORDER_PRICE;
 
-  // Helper functions to check if adding items would exceed limit
-  const wouldExceedLimit = (category: string, currentItemPrice?: number) => {
-    let newTotal = totalPrice;
-
-    // Add price for the item we're considering
-    if (currentItemPrice) {
-      newTotal += currentItemPrice;
-    } else {
-      // Use category price if no specific item price provided
-      newTotal += CATEGORY_PRICES[category] || 0;
-    }
-
-    return newTotal > MAX_ORDER_PRICE;
-  };
-
-  const wouldExceedLimitWithSoup = (soup: DishItem) => {
-    let newTotal = totalPrice;
-    // Remove current soup price if selected
-    if (selectedSoup) {
-      newTotal -= CATEGORY_PRICES[selectedSoup.category] || 0;
-    }
-    // Add new soup price
-    newTotal += CATEGORY_PRICES[soup.category] || 0;
-    return newTotal > MAX_ORDER_PRICE;
-  };
-
-  const wouldExceedLimitWithHot = (_hot: DishItem) => {
-    let newTotal = totalPrice;
-    // Remove current hot dish price if selected
-    if (selectedHotDish) {
-      newTotal -= CATEGORY_PRICES.hot || 0;
-    }
-    // Add new hot dish price
-    newTotal += CATEGORY_PRICES.hot || 0;
-    return newTotal > MAX_ORDER_PRICE;
-  };
-
-  const wouldExceedLimitWithSalad = (_salad: DishItem) => {
-    let newTotal = totalPrice;
-    // Remove current salad price if selected
-    if (selectedSalad) {
-      newTotal -= CATEGORY_PRICES.salad || 0;
-    }
-    // Add new salad price
-    newTotal += CATEGORY_PRICES.salad || 0;
-    return newTotal > MAX_ORDER_PRICE;
-  };
-
-  const wouldExceedLimitWithVegan = (_vegan: DishItem) => {
-    let newTotal = totalPrice;
-    // Remove current vegan price if selected
-    if (selectedVegan) {
-      newTotal -= CATEGORY_PRICES.vegan || 0;
-    }
-    // Add new vegan price
-    newTotal += CATEGORY_PRICES.vegan || 0;
-    return newTotal > MAX_ORDER_PRICE;
-  };
-
-  const wouldExceedLimitWithOther = (_other: DishItem) => {
-    let newTotal = totalPrice;
-    // Remove current other price if selected
-    if (selectedOther) {
-      newTotal -= CATEGORY_PRICES.other || 0;
-    }
-    // Add new other price
-    newTotal += CATEGORY_PRICES.other || 0;
-    return newTotal > MAX_ORDER_PRICE;
-  };
-
-  const wouldExceedLimitWithGarnish = () => {
-    return wouldExceedLimit('garnish');
-  };
-
-  const wouldExceedLimitWithSauce = () => {
-    return wouldExceedLimit('sauce');
-  };
+  function exceedsLimit(dish: DishItem, category: string, previous: DishItem | null, previousCategory = category) {
+    return sumPrices(totalPrice, -omskDishPrice(previous, previousCategory), omskDishPrice(dish, category)) > MAX_ORDER_PRICE;
+  }
 
   const renderSauceSelector = (
     title: string,
@@ -355,7 +265,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
       </h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
         {sauces.map(sauce => {
-          const wouldExceed = wouldExceedLimitWithSauce();
+          const wouldExceed = totalPrice > MAX_ORDER_PRICE;
           const isSelected = selectedSauceId === sauce.id;
           return (
           <button
@@ -472,6 +382,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     }));
 
     if (savedOrder.items && savedOrder.items.length > 0) {
+      resetSelections();
       savedOrder.items.forEach((item: any) => {
         const itemCategory = item.category;
 
@@ -532,7 +443,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
   };
 
   const submitRandomOrderToAPI = async (order: any) => {
-    const totalPrice = order.items.reduce((sum: number, item: any) => sum + (item.price || 0), 0);
+    const totalPrice = sumPrices(...order.items.map((item: OrderItem) => item.price));
     const response = await fetch('/api/omsk/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -546,6 +457,10 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
   };
 
   const handleRandomOrder = async () => {
+    if (selectedAddress === 'office' && !selectedFloor) {
+      onNotification?.('error', 'Выберите этаж');
+      return;
+    }
     if (selectedDates.length === 0) {
       onNotification?.('error', 'Выберите хотя бы одну дату');
       return;
@@ -604,6 +519,10 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             `/api/omsk/can-order?employeeName=${encodeURIComponent(currentOrder.employeeName)}&department=${encodeURIComponent(currentOrder.department)}&orderDate=${date}&address=${encodeURIComponent(selectedAddress)}`
           );
           const canOrderData = await canOrderRes.json();
+          if (canOrderData.code === 'ADDRESS_DISABLED') {
+            onAddressDisabled?.(selectedAddress);
+            return;
+          }
           if (!canOrderData.canOrder) {
             skipCount++;
             continue;
@@ -631,7 +550,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             department: currentOrder.department,
             orderDate: date,
             items,
-            address: selectedAddress,
+            address: selectedAddress === 'office' ? `office_${selectedFloor}` : selectedAddress,
           };
 
           await submitRandomOrderToAPI(order);
@@ -677,7 +596,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         dishId: selectedSoup.id,
         dishName: selectedSoup.name,
         category: selectedSoup.category,
-        price: CATEGORY_PRICES[selectedSoup.category] || 0,
+        price: omskDishPrice(selectedSoup, selectedSoup.category),
         protein: selectedSoup.protein,
         carbs: selectedSoup.carbs,
         fats: selectedSoup.fats,
@@ -699,7 +618,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         dishId: selectedHotDish.id,
         dishName: selectedHotDish.name,
         category: 'hot',
-        price: CATEGORY_PRICES.hot || 0,
+        price: omskDishPrice(selectedHotDish, 'hot'),
         protein: selectedHotDish.protein,
         carbs: selectedHotDish.carbs,
         fats: selectedHotDish.fats,
@@ -727,7 +646,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         dishId: selectedSalad.id,
         dishName: selectedSalad.name,
         category: 'salad',
-        price: CATEGORY_PRICES.salad || 0,
+        price: omskDishPrice(selectedSalad, 'salad'),
         protein: selectedSalad.protein,
         carbs: selectedSalad.carbs,
         fats: selectedSalad.fats,
@@ -741,7 +660,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         dishId: selectedVegan.id,
         dishName: selectedVegan.name,
         category: 'vegan',
-        price: CATEGORY_PRICES.vegan || 0,
+        price: omskDishPrice(selectedVegan, 'vegan'),
         protein: selectedVegan.protein,
         carbs: selectedVegan.carbs,
         fats: selectedVegan.fats,
@@ -762,7 +681,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         dishId: selectedOther.id,
         dishName: selectedOther.name,
         category: 'other',
-        price: CATEGORY_PRICES.other || 0,
+        price: omskDishPrice(selectedOther, 'other'),
         protein: selectedOther.protein,
         carbs: selectedOther.carbs,
         fats: selectedOther.fats,
@@ -827,6 +746,10 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
           `/api/omsk/can-order?employeeName=${encodeURIComponent(currentOrder.employeeName)}&department=${encodeURIComponent(currentOrder.department)}&orderDate=${date}&address=${encodeURIComponent(selectedAddress)}`
         );
         const canOrderData = await canOrderRes.json();
+        if (canOrderData.code === 'ADDRESS_DISABLED') {
+          onAddressDisabled?.(selectedAddress);
+          return;
+        }
         if (!canOrderData.canOrder) {
           skipCount++;
           continue;
@@ -1085,7 +1008,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {soupDishes.map(dish => {
-                const wouldExceed = wouldExceedLimitWithSoup(dish);
+                const wouldExceed = exceedsLimit(dish, dish.category, selectedSoup, selectedSoup?.category);
                 const isSelected = selectedSoup?.id === dish.id;
                 return (
                 <button
@@ -1170,7 +1093,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {brothDishes.map(dish => {
-                const wouldExceed = wouldExceedLimitWithSoup(dish);
+                const wouldExceed = exceedsLimit(dish, dish.category, selectedSoup, selectedSoup?.category);
                 const isSelected = selectedSoup?.id === dish.id;
                 return (
                 <button
@@ -1229,7 +1152,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {hotDishes.map(dish => {
-                const wouldExceed = wouldExceedLimitWithHot(dish);
+                const wouldExceed = exceedsLimit(dish, 'hot', selectedHotDish);
                 const isSelected = selectedHotDish?.id === dish.id;
                 return (
                 <button
@@ -1290,7 +1213,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {garnishes.map(garnish => {
-                    const wouldExceed = wouldExceedLimitWithGarnish();
+                    const wouldExceed = totalPrice > MAX_ORDER_PRICE;
                     const isSelected = selectedGarnish === garnish.id;
                     return (
                     <button
@@ -1360,7 +1283,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {saladDishes.map(dish => {
-                const wouldExceed = wouldExceedLimitWithSalad(dish);
+                const wouldExceed = exceedsLimit(dish, 'salad', selectedSalad);
                 const isSelected = selectedSalad?.id === dish.id;
                 return (
                 <button
@@ -1418,7 +1341,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {veganItems.map(dish => {
-                const wouldExceed = wouldExceedLimitWithVegan(dish);
+                const wouldExceed = exceedsLimit(dish, 'vegan', selectedVegan);
                 const isSelected = selectedVegan?.id === dish.id;
                 return (
                 <button
@@ -1478,7 +1401,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {otherItems.map(dish => {
-                const wouldExceed = wouldExceedLimitWithOther(dish);
+                const wouldExceed = exceedsLimit(dish, 'other', selectedOther);
                 const isSelected = selectedOther?.id === dish.id;
                 return (
                 <button
@@ -1541,7 +1464,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         >
           <div className="font-semibold mb-2" style={{ color: palette.colors.text }}>Ваш заказ:</div>
           <div className="space-y-1 text-sm" style={{ color: palette.colors.textSecondary }}>
-            {selectedSoup && <div>• Суп: {selectedSoup.name}</div>}
+            {selectedSoup && <div>• {selectedSoup.category === 'broth' ? 'Бульон' : 'Суп'}: {selectedSoup.name}</div>}
             {selectedPastry && <div>• Выпечка: {pastries.find(p => p.id === selectedPastry)?.name}</div>}
             {selectedHotDish && (
               <div>
@@ -1551,7 +1474,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
               </div>
             )}
             {selectedSalad && <div>• Салат: {selectedSalad.name}</div>}
-            {selectedVegan && <div>• Веган: {selectedVegan.name}{selectedVeganSauce ? ` + ${sauces.find(s => s.id === selectedVeganSauce)?.name}` : ''}</div>}
+            {selectedVegan && <div>• Дополнительное блюдо: {selectedVegan.name}{selectedVeganSauce ? ` + ${sauces.find(s => s.id === selectedVeganSauce)?.name}` : ''}</div>}
             {selectedOther && <div>• Другое: {selectedOther.name}{selectedOtherSauce ? ` + ${sauces.find(s => s.id === selectedOtherSauce)?.name}` : ''}</div>}
           </div>
         </div>
@@ -1573,7 +1496,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
               color: totalPrice > MAX_ORDER_PRICE ? '#ef4444' : palette.colors.primary
             }}
           >
-            {totalPrice > 0 ? '✓' : '—'}
+            {totalPrice.toLocaleString('ru-RU')} из {MAX_ORDER_PRICE} ₽
           </span>
         </div>
 

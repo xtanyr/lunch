@@ -116,7 +116,7 @@ describe('buildRandomOrderItems', () => {
 
   it('uses vegan/other dish price when present', () => {
     const menu = {
-      weekMenu: [makeDish('hot1', 'hot')],
+      weekMenu: [makeDish('hot1', 'hot', { price: 240 })],
       veganItems: [makeDish('vegan1', 'vegan', { price: 220 })],
       otherItems: [makeDish('other1', 'other', { price: 210 })],
       garnishes: [],
@@ -127,5 +127,14 @@ describe('buildRandomOrderItems', () => {
     const items = buildRandomOrderItems(menu)!;
     const other = items.find((i: any) => i.category === 'other');
     expect(other.price).toBe(210);
+  });
+
+  it('uses the supplier price when a combination would exceed 450 rubles', () => {
+    const items = buildRandomOrderItems({
+      weekMenu: [makeDish('hot', 'hot', { price: 275 })],
+      veganItems: [makeDish('sandwich', 'vegan', { price: 250 })],
+      otherItems: [], garnishes: [], sauces: [], pastries: [],
+    });
+    expect(items).toEqual([expect.objectContaining({ dishId: 'hot', price: 275 })]);
   });
 });

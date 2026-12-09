@@ -35,6 +35,12 @@ describe('computeCurrentItemPrice', () => {
     expect(computeCurrentItemPrice({ category: 'vegan', dishId: 'vegan1' }, basePriceMaps)).toBe(230);
     expect(computeCurrentItemPrice({ category: 'other', dishId: 'other1' }, basePriceMaps)).toBe(220);
   });
+
+  it('uses the ordered price when a historical dish has a zero or missing catalog price', () => {
+    const maps = { ...basePriceMaps, week: { old: 0 } };
+    expect(computeCurrentItemPrice({ category: 'salad', dishId: 'old', price: 150 }, maps)).toBe(150);
+    expect(computeCurrentItemPrice({ category: 'salad', dishId: 'gone', price: 155.75 }, maps)).toBe(155.75);
+  });
 });
 
 describe('computeCurrentOrderTotal', () => {

@@ -402,7 +402,7 @@ function migrateOldGarnishSauceIds() {
               }
             }
             // Old format: plain name like "Рис" or "Гречка"
-            else if (typeof garnishValue === 'string' && !garnishNames.has(garnishValue.toLowerCase())) {
+            else if (typeof garnishValue === 'string' && !garnishIds.has(garnishValue) && !garnishNames.has(garnishValue.toLowerCase())) {
               if (!newGarnishes.find(g => g.name.toLowerCase() === garnishValue.toLowerCase())) {
                 // Create an ID for this old name format
                 const id = `garnish_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -428,7 +428,7 @@ function migrateOldGarnishSauceIds() {
               }
             }
             // Old format: plain name like "Тартар" or "Сырный"
-            else if (typeof sauceValue === 'string' && !sauceNames.has(sauceValue.toLowerCase())) {
+            else if (typeof sauceValue === 'string' && !sauceIds.has(sauceValue) && !sauceNames.has(sauceValue.toLowerCase())) {
               if (!newSauces.find(s => s.name.toLowerCase() === sauceValue.toLowerCase())) {
                 // Create an ID for this old name format
                 const id = `sauce_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -654,10 +654,10 @@ export function updateWeekMenuItems(weekNumber: number, items: any[]) {
     for (const item of items) {
       insertStmt.run(
         item.id, weekNumber, item.name, item.category, item.price || 0,
-        item.composition || null, item.protein || null, item.carbs || null,
-        item.fats || null, item.grams || null, item.calories || null,
+        item.composition ?? null, item.protein ?? null, item.carbs ?? null,
+        item.fats ?? null, item.grams ?? null, item.calories ?? null,
         item.isVegan ? 1 : 0, item.isVegetarian ? 1 : 0,
-        item.isActive !== false ? 1 : 0,
+        Number(Boolean(item.isActive ?? true)),
         item.noGarnish ? 1 : 0
       );
     }
@@ -855,6 +855,11 @@ export function updatePastries(items: any[]) {
 }
 
 // Settings operations
+export function getDisabledCafeKeys() {
+  const rows = db.prepare("SELECT key FROM settings WHERE key GLOB 'cafe_disabled:*' AND value = '1'").all() as { key: string }[];
+  return new Set(rows.map(row => row.key));
+}
+
 export function getSetting(key: string) {
   const stmt = db.prepare('SELECT value FROM settings WHERE key = ?');
   const result = stmt.get(key) as { value: string } | undefined;
@@ -902,11 +907,10 @@ export function getOrdersByDateRange(startDate: string, endDate: string, address
     const params: string[] = [startDate, endDate];
     
     if (address && address !== 'all') {
-      // Handle 'office' address to include both floor 10 and 14 orders (office_10, office_14)
       if (address === 'office') {
-        query += ` AND (address = ? OR address LIKE ?)`;
-        params.push('office');
-        params.push('office_%');
+        query += " AND (address = 'office' OR address GLOB 'office_*')";
+      } else if (address === 'coffee-shop') {
+        query += " AND address <> 'office' AND address NOT GLOB 'office_*'";
       } else {
         query += ` AND address = ?`;
         params.push(address);
@@ -920,7 +924,7 @@ export function getOrdersByDateRange(startDate: string, endDate: string, address
     return results.map(parseOrderItems);
   } catch (error) {
     console.error('Error getting orders by date range:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -930,7 +934,7 @@ export function hasUserOrderedToday(employeeName: string, department: string, or
     const params: string[] = [employeeName, department, orderDate];
     
     // Handle 'office' address to include both floor 10 and 14 orders
-    if (address && address === 'office') {
+    if (address === 'office' || address?.startsWith('office_')) {
       query += ' AND (address = ? OR address LIKE ?)';
       params.push('office');
       params.push('office_%');

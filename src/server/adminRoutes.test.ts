@@ -4,6 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import XLSX from 'xlsx';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -59,7 +61,6 @@ async function startServer() {
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  child.kill();
   throw new Error(`Server did not become ready: ${output}`);
 }
 
@@ -70,7 +71,8 @@ function processPath(): string {
 async function stopProcesses() {
   await Promise.all(activeProcesses.splice(0).map(child => new Promise<void>(resolve => {
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
-    child.once('exit', () => resolve());
+    // tsx's inherited streams can outlive its exit while Windows releases SQLite handles.
+    child.once('close', () => resolve());
     child.kill();
   })));
   for (const directory of temporaryDirectories.splice(0)) {
@@ -95,6 +97,229 @@ async function login(baseUrl: string, pathName: string, code: string): Promise<s
 }
 
 describe('admin route protection', () => {
+  it('hides disabled cafes, blocks stale orders and allows restoring a cafe', async () => {
+    const { baseUrl } = await startServer();
+    const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
+    const api = baseUrl + '/api/omsk';
+    const list = async () => (await fetch(api + '/cafes')).json();
+    const patch = (id: string, enabled: unknown, auth = cookie) => fetch(api + '/admin/cafes/' + id, {
+      method: 'PATCH', headers: { Cookie: auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    expect(await list()).toContainEqual({ id: 'festival', label: 'Фестиваль' });
+    expect((await patch('festival', false, '')).status).toBe(401);
+    const generic = await login(baseUrl, '/api/admin/verify', 'test-generic-code');
+    expect((await patch('festival', false, generic)).status).toBe(401);
+    expect((await fetch(api + '/admin/cafes')).status).toBe(401);
+    expect((await patch('office', false)).status).toBe(404);
+    expect((await patch('festival', 'false')).status).toBe(400);
+    expect((await patch('festival', false)).status).toBe(200);
+    expect(await list()).not.toContainEqual(expect.objectContaining({ id: 'festival' }));
+    const admin = await fetch(api + '/admin/cafes', { headers: { Cookie: cookie } });
+    expect(await admin.json()).toContainEqual({ id: 'festival', label: 'Фестиваль', enabled: false });
+    const details = { employeeName: 'Test', department: 'QA', orderDate: '2099-01-03', address: 'festival' };
+    const check = await fetch(api + '/can-order?' + new URLSearchParams(details));
+    expect(await check.json()).toMatchObject({ canOrder: false, code: 'ADDRESS_DISABLED' });
+    const post = (address: string) => fetch(api + '/orders', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...details, address, items: [{ dishId: 'vegan_burger', category: 'vegan' }] }),
+    });
+    expect((await post('festival')).status).toBe(409);
+    expect((await fetch(baseUrl + '/api/orders', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...details, city: 'omsk', items: [{ dishId: 'vegan_burger' }] }),
+    })).status).toBe(409);
+    expect((await post('mega')).status).toBe(201);
+    expect((await post('office_5')).status).toBe(201);
+    expect((await patch('festival', true)).status).toBe(200);
+    expect((await post('festival')).status).toBe(201);
+  });
+
+  it('checks menu prices on the server and reconciles Excel totals by address, department and day', async () => {
+    const { baseUrl, dataDir } = await startServer();
+    const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
+    const db = new Database(path.join(dataDir, 'omsk.db'));
+    try {
+      db.exec(`INSERT INTO week_menu_items (id, name, category, price, weekNumber, isActive) VALUES
+        ('hot', 'Горячее', 'hot', 250.10, 1, 1), ('salad', 'Салат', 'salad', 199.90, 1, 1),
+        ('over', 'Дорогой салат', 'salad', 199.91, 1, 1), ('old', 'Старый салат', 'salad', 100, 1, 0)`);
+    } finally { db.close(); }
+    const first = '2099-02-01';
+    const last = '2099-02-02';
+    const hot = { dishId: 'hot', category: 'hot', price: 1, garnish: 'garnish_rice', sauce: 'sauce_tartar', garnishInSameBox: true };
+    const salad = { dishId: 'salad', category: 'salad', price: 1 };
+    const post = (address: string, orderDate: string, items: unknown[]) => fetch(`${baseUrl}/api/omsk/orders`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ employeeName: 'Проверка', department: 'Отдел', address, orderDate, items, totalPrice: 2 }),
+    });
+    const over = await post('office_5', first, [hot, { ...salad, dishId: 'over' }]);
+    expect(over.status).toBe(400);
+    expect(await over.text()).toContain('450');
+    expect((await post('office_5', first, [{ ...salad, dishId: 'old' }])).status).toBe(400);
+    expect((await post('office_5', first, [{ ...hot, category: 'pastry' }])).status).toBe(400);
+    const saved = await post('office_5', first, [hot, salad]);
+    expect(saved.status).toBe(201);
+    expect(await saved.json()).toMatchObject({ totalPrice: 450, items: [{ price: 250.10 }, { price: 199.90 }] });
+    expect((await post('office_14', first, [salad])).status).toBe(409);
+    expect((await post('festival', first, [salad])).status).toBe(201);
+    expect((await post('festival', last, [hot])).status).toBe(201);
+    expect((await post('mega', last, [salad])).status).toBe(201);
+
+    async function report(address: string) {
+      const response = await fetch(`${baseUrl}/api/omsk/export/excel?startDate=${first}&endDate=${last}&address=${address}`,
+        { headers: { Cookie: cookie } });
+      expect(response.status).toBe(200);
+      const book = XLSX.read(await response.arrayBuffer());
+      const rows = (sheet: string) => XLSX.utils.sheet_to_json(book.Sheets[sheet], { header: 1 });
+      return { summary: rows('Сводка'), day: rows('990201') };
+    }
+    // Disabling new orders must not remove historical amounts from any export.
+    expect((await fetch(baseUrl + '/api/omsk/admin/cafes/festival', {
+      method: 'PATCH', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    })).status).toBe(200);
+    const all = await report('all');
+    expect(all.summary).toEqual([
+      ['Наименование', first, last, 'ИТОГО'],
+      ['Фестиваль', 199.90, 250.10, 450], ['Мега', 0, 199.90, 199.90],
+      ['Офис 5 этаж', 450, 0, 450], ['ИТОГО ПО ДНЯМ', 649.90, 450, 1099.90],
+    ]);
+    expect(all.day).toContainEqual(['', '', '', 'Итого:', 450]);
+    expect(all.day).toContainEqual(['Салат', '', '', 2]);
+    expect(all.day).toContainEqual(['Рис + Горячее', '', '', 1]);
+    expect(all.day).toContainEqual(['', '', 'Тартар', 1]);
+    expect((await report('coffee-shop')).summary).toContainEqual(['ИТОГО ПО ДНЯМ', 199.90, 450, 649.90]);
+    expect((await report('office')).summary).toContainEqual(['ИТОГО ПО ДНЯМ', 450, 450]);
+  });
+
+  it('previews one supplier sheet and imports its sections atomically into the selected week and shared menus', async () => {
+    const { baseUrl, dataDir } = await startServer();
+    const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
+    const db = new Database(path.join(dataDir, 'omsk.db'));
+    try {
+      db.exec(`INSERT INTO week_menu_items (id, name, category, weekNumber) VALUES
+        ('old-hot', 'Прежнее горячее', 'hot', 3), ('keep-hot', 'Другая неделя', 'hot', 1);
+        INSERT INTO other_items (id, name) VALUES ('old-extra', 'Прежняя закуска')`);
+    } finally { db.close(); }
+    const workbook = XLSX.utils.book_new();
+    const header = ['Наименование', 'Состав', 'Граммовка', 'Цена', 'КБЖУ готового блюда'];
+    const broth = ['Бульон овощной ВЕГАН', 'Морковь, укроп', 250, 210, '46 ккал (белки 1,4, жиры 0, углеводы 8,6)'];
+    const rows = [header, ['Супы'], broth, ['Гарниры'], ['Рис ВЕГЕТАРИАН', 'Рис', 120, 0, '130 ккал (белки 2, жиры 0, углеводы 28)']];
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Меню');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([...rows, ['Неизвестный раздел']]), 'Ошибка');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([header, ['Супы'], [...broth.slice(0, 3), 280, broth[4]]]), 'Новая цена');
+    const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    const post = (action: string, sheet: string, adminCookie = cookie) => fetch(
+      `${baseUrl}/api/omsk/import/supplier/${action}?${new URLSearchParams({ sheet, week: '3' })}`,
+      { method: 'POST', headers: { Cookie: adminCookie, 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: buffer },
+    );
+    const menu = (week: number) => fetch(`${baseUrl}/api/omsk/week-menu/${week}`).then(r => r.json());
+    const original = await menu(3);
+    const activeMenu = await menu(1);
+    expect((await post('apply', 'Меню', '')).status).toBe(401);
+    expect(await (await post('preview', 'Меню')).json()).toMatchObject({
+      sheets: ['Меню', 'Ошибка', 'Новая цена'], errors: [], items: [
+        { category: 'broth', name: 'Бульон овощной', isVegan: 1, price: 210, protein: 1.4, fats: 0 },
+        { category: 'garnish', name: 'Рис', price: 0, isVegetarian: 1 },
+      ],
+    });
+    expect((await post('apply', 'Ошибка')).status).toBe(422);
+    expect(await menu(3)).toEqual(original);
+    expect((await post('apply', 'Меню')).ok).toBe(true);
+    const imported = await menu(3);
+    expect(imported).toEqual([expect.objectContaining({ name: 'Бульон овощной', grams: 250, carbs: 8.6, calories: 46 })]);
+    expect(await (await post('apply', 'Меню')).json()).toEqual({ added: 0, reused: 2, hidden: 0 });
+    expect(await menu(3)).toEqual(imported);
+    expect(await menu(1)).toEqual(activeMenu);
+    const sides = await fetch(`${baseUrl}/api/omsk/garnishes`).then(r => r.json());
+    expect(sides).toEqual([expect.objectContaining({ name: 'Рис', grams: 120, isVegetarian: 1, fats: 0 })]);
+    for (const section of ['sauces', 'pastries', 'vegan-items', 'other-items']) {
+      expect(await fetch(`${baseUrl}/api/omsk/${section}`).then(r => r.json())).toEqual([]);
+    }
+
+    const orderDate = '2099-01-03';
+    expect((await fetch(`${baseUrl}/api/omsk/active-week`, {
+      method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weekNumber: 3 }),
+    })).ok).toBe(true);
+    const order = { employeeName: 'Тест истории', department: 'QA', orderDate, address: 'office', totalPrice: 210,
+      items: [{ dishId: imported[0].id, dishName: imported[0].name, category: 'broth', price: 210 }] };
+    expect((await fetch(`${baseUrl}/api/omsk/orders`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order),
+    })).status).toBe(201);
+    // The single-menu UI sends just the sheet. Use the live menu, even when it isn't number 1.
+    const replaceCurrent = (sheet: string) => fetch(
+      `${baseUrl}/api/omsk/import/supplier/apply?${new URLSearchParams({ sheet })}`,
+      { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: buffer },
+    );
+    expect(await (await replaceCurrent('Новая цена')).json()).toEqual({ added: 1, reused: 0, hidden: 2 });
+    expect(await menu(1)).toEqual(activeMenu);
+    expect(await menu(3)).toEqual([expect.objectContaining({ price: 280, id: expect.not.stringMatching(imported[0].id) })]);
+    const archive = await fetch(`${baseUrl}/api/omsk/admin/week-menu/3`, { headers: { Cookie: cookie } }).then(r => r.json());
+    expect(archive).toContainEqual(expect.objectContaining({ id: imported[0].id, price: 210, isActive: 0 }));
+    expect(archive).toContainEqual(expect.objectContaining({ id: 'old-hot', isActive: 0 }));
+    expect(await fetch(`${baseUrl}/api/omsk/orders/${orderDate}?address=all`).then(r => r.json())).toEqual([expect.objectContaining(order)]);
+    const exported = await fetch(`${baseUrl}/api/omsk/export/excel?startDate=${orderDate}&endDate=${orderDate}`, { headers: { Cookie: cookie } });
+    expect(exported.ok).toBe(true);
+    const report = XLSX.read(await exported.arrayBuffer());
+    const totals = XLSX.utils.sheet_to_json(report.Sheets[report.SheetNames[report.SheetNames.length - 1]], { header: 1 });
+    expect(totals).toContainEqual(['ИТОГО ПО ДНЯМ', 210, 210]);
+    const manual = await fetch(baseUrl + '/api/omsk/dishes', {
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Ручное блюдо', category: 'hot', price: 180 }),
+    });
+    expect(await manual.json()).toMatchObject({ weekNumber: 3, price: 180 });
+    expect(await (await replaceCurrent('Меню')).json()).toEqual({ added: 0, reused: 2, hidden: 2 });
+    expect(await menu(3)).toEqual(imported);
+    expect(await menu(1)).toEqual(activeMenu);
+  });
+
+  it('allows the Omsk admin to delete legacy orders at any date or address without cancellation tokens', async () => {
+    const { baseUrl, dataDir } = await startServer();
+    const legacyOrders = [
+      { id: 'legacy-past-office', employeeName: 'Test past employee', department: 'QA', orderDate: '2020-01-02', address: 'office_14' },
+      { id: 'legacy-future-cafe', employeeName: 'Test future employee', department: 'QA', orderDate: '2099-01-03', address: 'festival' },
+    ];
+    const items = [{ dishId: 'fixture-soup', dishName: 'Тестовый суп', category: 'soup', price: 100 }];
+    const database = new Database(path.join(dataDir, 'omsk.db'));
+    try {
+      const insertOrder = database.prepare(`
+        INSERT INTO orders (id, employeeName, department, orderDate, items, address, city, timestamp, cancellationTokenHash)
+        VALUES (?, ?, ?, ?, ?, ?, 'omsk', ?, NULL)
+      `);
+      for (const order of legacyOrders) {
+        insertOrder.run(order.id, order.employeeName, order.department, order.orderDate, JSON.stringify(items), order.address, `${order.orderDate}T09:00:00.000Z`);
+      }
+    } finally {
+      database.close();
+    }
+
+    const genericCookie = await login(baseUrl, '/api/admin/verify', 'test-generic-code');
+    const omskCookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
+    for (const order of legacyOrders) {
+      const deleteUrl = `${baseUrl}/api/omsk/orders/${order.id}`;
+      const listUrl = `${baseUrl}/api/omsk/orders/${order.orderDate}?address=${order.address}`;
+      expect((await fetch(deleteUrl, { method: 'DELETE' })).status).toBe(401);
+      expect((await fetch(deleteUrl, { method: 'DELETE', headers: { Cookie: genericCookie } })).status).toBe(401);
+      expect(await fetch(listUrl).then(response => response.json())).toEqual([
+        expect.objectContaining({ id: order.id }),
+      ]);
+
+      expect((await fetch(deleteUrl, { method: 'DELETE', headers: { Cookie: omskCookie } })).status).toBe(204);
+      expect(await fetch(listUrl).then(response => response.json())).toEqual([]);
+    }
+
+    const logsResponse = await fetch(`${baseUrl}/api/omsk/order-logs`, { headers: { Cookie: omskCookie } });
+    expect(logsResponse.status).toBe(200);
+    const logs = await logsResponse.json() as Array<{ orderId: string; action: string; employeeName: string; department: string; details: string }>;
+    expect(logs).toHaveLength(2);
+    for (const order of legacyOrders) {
+      const log = logs.find(entry => entry.orderId === order.id);
+      expect(log).toMatchObject({ action: 'deleted', employeeName: order.employeeName, department: 'QA' });
+      expect(JSON.parse(log!.details)).toEqual(items);
+    }
+  });
+
   it('filters SPB orders by cafe even if an address file contains mixed entries', async () => {
     const { baseUrl, dataDir } = await startServer();
     const orderDate = '2025-10-08';
@@ -177,7 +402,7 @@ describe('admin route protection', () => {
     const deniedDelete = await fetch(`${baseUrl}/api/orders/${created.id}?city=other&address=office_10`, { method: 'DELETE' });
     expect(deniedDelete.status).toBe(401);
     const wrongTokenDelete = await fetch(`${baseUrl}/api/orders/${created.id}?city=other&address=office_10`, {
-      method: 'DELETE', headers: { 'x-order-cancellation-token': `${created.cancellationToken.slice(0, -1)}0` },
+      method: 'DELETE', headers: { 'x-order-cancellation-token': `${created.cancellationToken.slice(0, -1)}${created.cancellationToken.endsWith('0') ? '1' : '0'}` },
     });
     expect(wrongTokenDelete.status).toBe(401);
     const validDelete = await fetch(`${baseUrl}/api/orders/${created.id}?city=other&address=office_10`, {
@@ -190,7 +415,8 @@ describe('admin route protection', () => {
     const omskOrder = await fetch(`${baseUrl}/api/omsk/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ employeeName: 'Omsk test', department: 'QA', orderDate: '2099-01-03', items: [], address: 'office' }),
+      body: JSON.stringify({ employeeName: 'Omsk test', department: 'QA', orderDate: '2099-01-03',
+        items: [{ dishId: 'vegan_burger', category: 'vegan' }], address: 'office' }),
     });
     expect(omskOrder.status).toBe(201);
     const omskCreated = await omskOrder.json() as { id: string; cancellationToken: string };

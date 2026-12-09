@@ -1,34 +1,18 @@
-export const OMSK_CATEGORY_PRICES: Record<string, number> = {
-  soup: 250,
-  broth: 200,
-  hot: 250,
-  salad: 200,
-  vegan: 200,
-  other: 200,
-  pastry: 0,
-  garnish: 0,
-  sauce: 0,
-};
+import { omskDishPrice, sumPrices } from '../utils/omskPricing';
+export { OMSK_CATEGORY_PRICES } from '../utils/omskPricing';
 
-export function computeCurrentItemPrice(item: any, priceMaps: { week: Record<string, number>; vegan: Record<string, number>; other: Record<string, number> }): number {
-  const category = item.category;
-  if (category === 'garnish' || category === 'sauce' || category === 'pastry') return 0;
-  if (category === 'vegan') {
-    const p = priceMaps.vegan[item.dishId];
-    if (typeof p === 'number' && p > 0) return p;
-    return typeof item.price === 'number' && item.price > 0 ? item.price : OMSK_CATEGORY_PRICES.vegan;
-  }
-  if (category === 'other') {
-    const p = priceMaps.other[item.dishId];
-    if (typeof p === 'number' && p > 0) return p;
-    return typeof item.price === 'number' && item.price > 0 ? item.price : OMSK_CATEGORY_PRICES.other;
-  }
-  const p = priceMaps.week[item.dishId];
-  if (typeof p === 'number' && p > 0) return p;
-  return OMSK_CATEGORY_PRICES[category] || 0;
+type PriceMaps = Record<'week' | 'vegan' | 'other', Record<string, number>>;
+type OrderItem = { category: string; dishId: string; price?: number };
+
+export function computeCurrentItemPrice(item: OrderItem, priceMaps: PriceMaps): number {
+  const { category, dishId } = item;
+  const prices = category === 'vegan' || category === 'other' ? priceMaps[category] : priceMaps.week;
+  // Imports keep distinct IDs for different prices. Legacy dishes can lack a priced menu row.
+  const price = prices[dishId] > 0 ? prices[dishId] : item.price;
+  return omskDishPrice({ price }, category);
 }
 
-export function computeCurrentOrderTotal(order: any, priceMaps: { week: Record<string, number>; vegan: Record<string, number>; other: Record<string, number> }): number {
-  if (!order.items || !Array.isArray(order.items)) return typeof order.totalPrice === 'number' ? order.totalPrice : 0;
-  return order.items.reduce((sum: number, item: any) => sum + computeCurrentItemPrice(item, priceMaps), 0);
+export function computeCurrentOrderTotal(order: { items?: unknown; totalPrice?: number }, priceMaps: PriceMaps): number {
+  if (!Array.isArray(order.items) || !order.items.length) return order.totalPrice ?? 0;
+  return sumPrices(...order.items.map(item => computeCurrentItemPrice(item, priceMaps)));
 }

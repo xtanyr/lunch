@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmployeeOrder } from '../types';
-import { CITY_ADDRESSES } from '../constants';
 import OmskOrderForm from './OmskOrderForm';
+import { sumPrices } from '../utils/omskPricing';
 import Header from './Header';
 import Footer from './Footer';
 import ThemeSelector from './ThemeSelector';
@@ -18,9 +18,8 @@ const fetchOmskOrdersFromAPI = async (date: string, address: string) => {
   return response.json();
 };
 
-const submitOmskOrderToAPI = async (order: any) => {
-  // Calculate total price
-  const totalPrice = order.items.reduce((sum: number, item: any) => sum + (item.price || 0), 0);
+const submitOmskOrderToAPI = async (order: any, onAddressDisabled: (id: string) => void) => {
+  const totalPrice = sumPrices(...order.items.map((item: { price: number }) => item.price));
   
   const response = await fetch('/api/omsk/orders', {
     method: 'POST',
@@ -34,6 +33,9 @@ const submitOmskOrderToAPI = async (order: any) => {
     body = {};
   }
   if (!response.ok) {
+    if (body && typeof body === 'object' && 'code' in body && body.code === 'ADDRESS_DISABLED') {
+      onAddressDisabled(order.address);
+    }
     const errObj = body && typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : undefined;
     const msg = typeof errObj === 'string' && errObj.trim() ? errObj : 'Failed to submit order';
     throw new Error(msg);
@@ -67,8 +69,6 @@ const OmskApp: React.FC = () => {
   const navigate = useNavigate();
   const { palette } = useTheme();
   
-  const city = 'omsk';
-  
   // Load last used values from localStorage
   const getInitialEmployeeName = () => {
     return safeGetItem<string>('omsk_employeeName', '');
@@ -97,18 +97,53 @@ const OmskApp: React.FC = () => {
   const [garnishes, setGarnishes] = useState<any[]>([]);
   const [sauces, setSauces] = useState<any[]>([]);
   
-  const [selectedAddress, setSelectedAddress] = useState<string>('office');
+  const [selectedAddress, setSelectedAddress] = useState(() => safeGetItem<string>('omsk_selectedAddress', 'office'));
   const [addressLoaded, setAddressLoaded] = useState(false);
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
   
-  // Initialize selectedAddress from localStorage on mount
-  useEffect(() => {
-    const saved = safeGetItem<string>('selectedAddress', '');
-    if (saved) {
-      setSelectedAddress(saved);
-    }
-    setAddressLoaded(true);
+  const [cafes, setCafes] = useState<{ id: string; label: string }[]>([]);
+  const [cafeError, setCafeError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const addressDisabled = useCallback((id: string) => {
+    setSelectedAddress(current => current === id ? '' : current);
+    setRefresh(n => n + 1);
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let pending = false;
+    const update = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const response = await fetch('/api/omsk/cafes', { signal: controller.signal });
+        if (!response.ok) throw Error();
+        const list: { id: string; label: string }[] = await response.json();
+        if (!Array.isArray(list)) throw Error();
+        if (controller.signal.aborted) return;
+        setCafes(list);
+        setSelectedAddress(id => id === 'office' || list.some(cafe => cafe.id === id) ? id : '');
+        setCafeError(false);
+      } catch {
+        if (!controller.signal.aborted) setCafeError(true);
+      } finally {
+        pending = false;
+        if (!controller.signal.aborted) setAddressLoaded(true);
+      }
+    };
+    void update();
+    const timer = window.setInterval(update, 30000);
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [refresh]);
+
+  const addressReady = addressLoaded && !!selectedAddress && (selectedAddress === 'office' || !cafeError);
 
   // Initialize selectedDepartment from localStorage on mount
   useEffect(() => {
@@ -126,12 +161,19 @@ const OmskApp: React.FC = () => {
   // Save selectedAddress to localStorage whenever it changes (only after initial load)
   useEffect(() => {
     if (addressLoaded) {
-      safeSetItem('selectedAddress', selectedAddress);
+      safeSetItem('omsk_selectedAddress', selectedAddress);
     }
   }, [selectedAddress, addressLoaded]);
 
   const [confirmModal, setConfirmModal] = useState<{ open: boolean; orderId?: string }>({ open: false });
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!addressReady) {
+      setConfirmModal({ open: false });
+      setPendingDeleteId(null);
+    }
+  }, [addressReady]);
 
   const showNotification = (type: 'success' | 'error' | 'delete-success', message: string) => {
     setNotification({ type, message });
@@ -159,8 +201,8 @@ const OmskApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadOrders(selectedAggregateDate, selectedAddress);
-  }, [selectedAggregateDate, selectedAddress, loadOrders]);
+    if (addressReady) loadOrders(selectedAggregateDate, selectedAddress);
+  }, [addressReady, selectedAggregateDate, selectedAddress, loadOrders]);
 
   // Load garnishes and sauces for display
   useEffect(() => {
@@ -218,7 +260,7 @@ const OmskApp: React.FC = () => {
     setIsSubmittingOrder(true);
     setConfirmModal({ open: false });
     try {
-      const newOrder = await submitOmskOrderToAPI(currentEmployeeOrder);
+      const newOrder = await submitOmskOrderToAPI(currentEmployeeOrder, addressDisabled);
       
       // Validate the incoming order response from API
       const orderValidation = validateIncomingOrderData(newOrder);
@@ -239,7 +281,7 @@ setSelectedAggregateDate(nextDate);
         
       // Save name and department to localStorage for next time
       safeSetItem('omsk_employeeName', currentEmployeeOrder.employeeName);
-      safeSetItem('omsk_department', currentEmployeeOrder.department);
+      if (currentEmployeeOrder.address.startsWith('office')) safeSetItem('omsk_department', currentEmployeeOrder.department);
       
       // Reset form with the new date
       setCurrentEmployeeOrder({
@@ -258,7 +300,7 @@ setSelectedAggregateDate(nextDate);
     } finally {
       setIsSubmittingOrder(false);
     }
-  }, [currentEmployeeOrder]);
+  }, [currentEmployeeOrder, addressDisabled]);
 
   const handleDeleteOrder = (id: string) => {
     setPendingDeleteId(id);
@@ -324,41 +366,17 @@ setSelectedAggregateDate(nextDate);
         >
           Офис
         </button>
-        <div className="relative group w-full sm:w-auto">
-          <button 
-            className={`px-6 py-3 rounded-lg font-semibold border-2 transition-all duration-150 flex items-center justify-between sm:justify-center gap-2 w-full`}
-            style={{ 
-              backgroundColor: selectedAddress !== 'office' ? palette.colors.primary : 'transparent',
-              borderColor: palette.colors.border,
-              color: selectedAddress !== 'office' ? 'white' : palette.colors.text
-            }}
-          >
-            {selectedAddress === 'office' ? 'Выберите кофейню' : (CITY_ADDRESSES[city] || CITY_ADDRESSES.omsk).find(a => a.id === selectedAddress)?.label}
-            <svg className={`w-4 h-4`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-          <div className="absolute right-0 sm:left-0 sm:right-auto mt-1 w-full sm:w-56 rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10" style={{ backgroundColor: palette.colors.cardBg }}>
-            <div className="py-1 max-h-48 overflow-y-auto">
-              {(CITY_ADDRESSES[city] || CITY_ADDRESSES.omsk).filter(addr => addr.id !== 'office').map(addr => (
-                <button
-                  key={addr.id}
-                  className={`block w-full text-left px-4 py-2 text-sm ${
-                    selectedAddress === addr.id ? 'opacity-80' : 'hover:opacity-80'
-                  }`}
-                  style={{ 
-                    color: selectedAddress === addr.id ? palette.colors.primary : palette.colors.text,
-                    backgroundColor: selectedAddress === addr.id ? palette.colors.primary + '20' : 'transparent'
-                  }}
-                  onClick={() => setSelectedAddress(addr.id)}
-                >
-                  {addr.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <select aria-label="Кофейня" className="px-4 py-3 rounded-lg border-2 font-semibold min-w-0"
+          style={{ backgroundColor: palette.colors.cardBg, borderColor: selectedAddress && selectedAddress !== 'office' ? palette.colors.primary : palette.colors.border }}
+          value={selectedAddress === 'office' ? '' : selectedAddress}
+          disabled={!cafes.length || cafeError}
+          onChange={event => setSelectedAddress(event.target.value)}>
+          <option value="" disabled>{!addressLoaded ? 'Загрузка…' : cafeError ? 'Кофейни недоступны' : cafes.length ? 'Выберите кофейню' : 'Нет доступных кофеен'}</option>
+          {cafes.map(cafe => <option key={cafe.id} value={cafe.id}>{cafe.label}</option>)}
+        </select>
       </div>
+      {cafeError ? <p role="alert" className="text-center">Не удалось загрузить кофейни. <button className="underline" onClick={() => setRefresh(n => n + 1)}>Повторить</button></p>
+        : addressLoaded && !selectedAddress && <p role="status" className="text-center">Кофейня больше не принимает заказы. Выберите другой адрес.</p>}
 
       {/* Notification */}
       {notification && (
@@ -374,7 +392,7 @@ setSelectedAggregateDate(nextDate);
         </div>
       )}
 
-      <main className={`flex-grow container mx-auto p-4 md:p-8 space-y-8 ${fetchError ? 'mt-2' : 'mt-1'}`}>
+      {addressReady && <main className={`flex-grow container mx-auto p-4 md:p-8 space-y-8 ${fetchError ? 'mt-2' : 'mt-1'}`}>
         {/* Order Form */}
         <section>
           <h2 className="text-2xl font-bold mb-4" style={{ color: palette.colors.text }}>Новый заказ</h2>
@@ -384,6 +402,7 @@ setSelectedAggregateDate(nextDate);
             onSubmit={handleOrderSubmit}
             isSubmitting={isSubmittingOrder}
             selectedAddress={selectedAddress}
+            onAddressDisabled={addressDisabled}
             onNotification={(type, message) => showNotification(type, message)}
             onRandomComplete={(date) => {
               setSelectedAggregateDate(date);
@@ -393,7 +412,7 @@ setSelectedAggregateDate(nextDate);
               setAllOrders((prev) => [...prev, order]);
             }}
             onSubmitDirect={async (order) => {
-              const result = await submitOmskOrderToAPI(order);
+              const result = await submitOmskOrderToAPI(order, addressDisabled);
               return result;
             }}
           />
@@ -547,7 +566,7 @@ setSelectedAggregateDate(nextDate);
             </div>
           )}
         </section>
-      </main>
+      </main>}
       
       <Footer />
 

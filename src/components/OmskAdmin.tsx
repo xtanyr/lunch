@@ -1,24 +1,39 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../theme/ThemeContext';
 import { logoutAdmin } from '../utils/adminSession';
+import ConfirmModal from './ui/ConfirmModal';
+import OmskSupplierImport from './OmskSupplierImport';
+import { ArrowLeftIcon, ArrowRightOnRectangleIcon, BeakerIcon, BuildingStorefrontIcon, CakeIcon,
+  ClipboardDocumentListIcon, ClockIcon, NoSymbolIcon, PlusCircleIcon,
+  Squares2X2Icon, TableCellsIcon } from '@heroicons/react/24/outline';
+import OmskCafes from './OmskCafes';
+import './OmskAdmin.css';
+
+const sections = [
+  ['menu', 'Меню', TableCellsIcon],
+  ['garnishes', 'Гарниры', Squares2X2Icon],
+  ['sauces', 'Соусы', BeakerIcon],
+  ['pastries', 'Выпечка', CakeIcon],
+  ['vegan', 'Дополнительные блюда', PlusCircleIcon],
+  ['orders', 'Заказы', ClipboardDocumentListIcon],
+  ['cafes', 'Кофейни', BuildingStorefrontIcon],
+  ['disabled', 'Блокировка заказов', NoSymbolIcon],
+  ['logs', 'Логи', ClockIcon],
+] as const;
+type Section = typeof sections[number][0];
 
 interface Dish {
   id: string;
   name: string;
   category: string;
-  weekNumber: number;
+  price: number;
   isActive: boolean;
   composition?: string;
   protein?: number;
   carbs?: number;
   fats?: number;
   noGarnish?: boolean;
-}
-
-interface WeekMenu {
-  weekNumber: number;
-  isActive: boolean;
 }
 
 const AdminField: React.FC<{ id: string; label: string; children: React.ReactNode }> = ({ id, label, children }) => (
@@ -48,8 +63,7 @@ const OmskAdmin: React.FC = () => {
     void logoutAdmin('omsk').catch(() => undefined).finally(() => navigate('/omsk'));
   };
 
-  const [activeTab, setActiveTab] = useState<'weeks' | 'menu' | 'garnishes' | 'sauces' | 'pastries' | 'vegan' | 'disabled' | 'orders' | 'logs'>('weeks');
-  const [weeks, setWeeks] = useState<WeekMenu[]>([]);
+  const [activeTab, setActiveTab] = useState<Section>('menu');
   const [dishes, setDishes] = useState<Dish[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [garnishes, setGarnishes] = useState<any[]>([]);
@@ -62,15 +76,52 @@ const OmskAdmin: React.FC = () => {
   const [logsDateTo, setLogsDateTo] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [orderToDelete, setOrderToDelete] = useState<{ id: string; employeeName: string; orderDate: string } | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+  const [deleteOrderError, setDeleteOrderError] = useState<string | null>(null);
+  const [orderDeletionNotice, setOrderDeletionNotice] = useState<string | null>(null);
+  const deletionInFlight = useRef(false);
+  const ordersRequestVersion = useRef(0);
+  const deletionNoticeRef = useRef<HTMLParagraphElement>(null);
 
-  // Selected week for viewing its dishes
-  const [selectedWeekForMenu, setSelectedWeekForMenu] = useState<number | null>(null);
+  useEffect(() => {
+    if (orderDeletionNotice) deletionNoticeRef.current?.focus();
+  }, [orderDeletionNotice]);
+
+  const handleDeleteOrder = async () => {
+    if (!orderToDelete || deletionInFlight.current) return;
+    const order = orderToDelete;
+    deletionInFlight.current = true;
+    setDeletingOrderId(order.id);
+    setDeleteOrderError(null);
+    try {
+      const response = await fetch(`/api/omsk/orders/${encodeURIComponent(order.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        setDeleteOrderError(response.status === 401 || response.status === 403
+          ? 'Сессия администратора истекла. Войдите снова и повторите удаление.'
+          : 'Не удалось удалить заказ. Попробуйте ещё раз.');
+        return;
+      }
+      // Invalidate any list snapshot requested before this deletion completed.
+      ordersRequestVersion.current += 1;
+      setOrders(previous => previous.filter(item => item.id !== order.id));
+      setOrderToDelete(null);
+      setOrderDeletionNotice(`Заказ сотрудника «${order.employeeName}» удалён.`);
+    } catch {
+      setDeleteOrderError('Не удалось удалить заказ. Попробуйте ещё раз.');
+    } finally {
+      deletionInFlight.current = false;
+      setDeletingOrderId(null);
+    }
+  };
 
   // Form state for adding dishes
   const [newDish, setNewDish] = useState({
     name: '',
     category: 'hot',
-    weekNumber: 1,
     composition: '',
     protein: '',
     carbs: '',
@@ -170,14 +221,9 @@ const OmskAdmin: React.FC = () => {
     loadData();
   }, []);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     try {
-      // Load weeks
-      const weeksRes = await fetch('/api/omsk/weeks');
-      const weeksData = await weeksRes.json();
-      setWeeks(weeksData);
-
       // Load dishes - use admin endpoint to include hidden dishes
       const dishesRes = await fetch('/api/omsk/admin/dishes', {
         headers: {  }
@@ -219,34 +265,16 @@ const OmskAdmin: React.FC = () => {
       setDisabledDates(disabledData);
 
       // Load orders
+      const requestVersion = ++ordersRequestVersion.current;
       const ordersRes = await fetch(`/api/omsk/orders/${selectedDate}?address=all`);
       const ordersData = await ordersRes.json();
-      setOrders(Array.isArray(ordersData) ? ordersData : []);
+      if (requestVersion === ordersRequestVersion.current) {
+        setOrders(Array.isArray(ordersData) ? ordersData : []);
+      }
     } catch (error) {
       console.error('Failed to load data:', error);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const setActiveWeek = async (weekNumber: number) => {
-    setSaving(true);
-    try {
-      const response = await fetch('/api/omsk/active-week', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-
-        },
-        body: JSON.stringify({ weekNumber })
-      });
-      if (response.ok) {
-        setWeeks(weeks.map(w => ({ ...w, isActive: w.weekNumber === weekNumber })));
-      }
-    } catch (error) {
-      console.error('Failed to set active week:', error);
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -266,7 +294,7 @@ const OmskAdmin: React.FC = () => {
       if (response.ok) {
         const savedDish = await response.json();
         setDishes([...dishes, savedDish]);
-        setNewDish({ name: '', category: 'hot', weekNumber: 1, composition: '', protein: '', carbs: '', fats: '', grams: '', calories: '', isVegan: false, isVegetarian: false, noGarnish: false });
+        setNewDish({ name: '', category: 'hot', composition: '', protein: '', carbs: '', fats: '', grams: '', calories: '', isVegan: false, isVegetarian: false, noGarnish: false });
       }
     } catch (error) {
       console.error('Failed to save dish:', error);
@@ -804,149 +832,40 @@ const OmskAdmin: React.FC = () => {
   };
 
   return (
-    <div
-      className="min-h-screen min-w-0 flex flex-col"
-      style={{ backgroundColor: palette.colors.background, color: palette.colors.text }}
-    >
-      {/* Header */}
-      <header className="p-4 shadow-md" style={{ backgroundColor: '#1f2937' }}>
-        <div className="container mx-auto flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-            <button
-              onClick={() => navigate('/omsk')}
-              className="text-white hover:underline"
-            >
-              ← К заказам
-            </button>
-            <h1 className="text-xl font-bold text-white">Админ Омск</h1>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              onClick={handleLogout}
-              className="text-white hover:underline text-sm"
-            >
-              Выйти
-            </button>
-          </div>
+    <div className="omsk-admin" data-theme={palette.id}>
+      <header className="oa-header">
+        <div className="oa-wrap">
+          <h1>Админка <span>Омск</span></h1>
+          <button onClick={() => navigate('/omsk')}><ArrowLeftIcon />К заказам</button>
+          <button onClick={handleLogout}><ArrowRightOnRectangleIcon />Выйти</button>
         </div>
       </header>
-
-      {/* Tabs */}
-      <div className="w-full min-w-0 overflow-x-auto border-b" style={{ borderColor: palette.colors.border }}>
-        <div className="flex w-max min-w-full">
-          {(['weeks', 'menu', 'garnishes', 'sauces', 'pastries', 'vegan', 'disabled', 'orders', 'logs'] as const).map(tab => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className="shrink-0 whitespace-nowrap px-6 py-3 font-medium transition"
-              style={{
-                borderBottom: activeTab === tab ? `2px solid ${palette.colors.primary}` : '2px solid transparent',
-                color: activeTab === tab ? palette.colors.primary : palette.colors.textSecondary,
-                backgroundColor: activeTab === tab ? palette.colors.cardBg : 'transparent'
-              }}
-            >
-              {tab === 'weeks' ? 'Недели' : tab === 'menu' ? 'Меню' : tab === 'garnishes' ? 'Гарниры' : tab === 'sauces' ? 'Соусы' : tab === 'pastries' ? 'Выпечка' : tab === 'vegan' ? 'Дополнительные блюда' : tab === 'disabled' ? 'Блокировка заказов' : tab === 'orders' ? 'Заказы' : 'Логи'}
-            </button>
+      <div className="oa-wrap oa-layout">
+        <nav aria-label="Разделы админки">
+          {sections.map(([key, label, Icon]) => (
+            <button key={key} aria-current={activeTab === key ? 'page' : undefined}
+              data-section={key} onClick={() => setActiveTab(key)}><Icon aria-hidden="true" />{label}</button>
           ))}
-        </div>
-      </div>
-
-      <main className="flex-grow min-w-0 w-full container mx-auto p-4 sm:p-6">
-        {loading ? (
+        </nav>
+        <select className="oa-mobile" aria-label="Раздел админки" value={activeTab}
+          onChange={event => setActiveTab(event.target.value as Section)}>
+          {sections.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <main>
+        {activeTab === 'cafes' ? <OmskCafes /> : loading ? (
           <div className="text-center p-8">Загрузка...</div>
         ) : (
           <>
-            {/* Weeks Tab */}
-            {activeTab === 'weeks' && (
-              <div className="space-y-4">
-                <h2 className="text-2xl font-bold mb-6">Управление неделями</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                  {weeks.map(week => (
-                    <button
-                      key={week.weekNumber}
-                      onClick={() => setActiveWeek(week.weekNumber)}
-                      disabled={saving}
-                      className="p-6 rounded-lg border-2 transition-all"
-                      style={{
-                        borderColor: week.isActive ? palette.colors.primary : palette.colors.border,
-                        backgroundColor: week.isActive ? palette.colors.primary + '20' : palette.colors.cardBg
-                      }}
-                    >
-                      <div className="text-2xl font-bold mb-2">Неделя {week.weekNumber}</div>
-                      <div
-                        className="text-sm px-3 py-1 rounded-full"
-                        style={{
-                          backgroundColor: week.isActive ? palette.colors.primary : palette.colors.border,
-                          color: week.isActive ? 'white' : palette.colors.textSecondary
-                        }}
-                      >
-                        {week.isActive ? 'Активна' : 'Неактивна'}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="mt-8 p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg }}>
-                  <h3 className="font-bold mb-2">Текущая неделя</h3>
-                  <p>Активная неделя: <strong>Неделя {weeks.find(w => w.isActive)?.weekNumber || '-'}</strong></p>
-                  <p className="text-sm mt-2" style={{ color: palette.colors.textSecondary }}>
-                    Система автоматически использует меню активной недели для заказов.
-                  </p>
-                </div>
-
-                {/* Week Menu Viewer */}
-                <div className="mt-8">
-                  <h3 className="font-bold mb-4">Меню недели</h3>
-                  <div className="flex flex-wrap gap-2 mb-4">
-                    {weeks.map(week => (
-                      <button
-                        key={week.weekNumber}
-                        onClick={() => setSelectedWeekForMenu(week.weekNumber)}
-                        className="px-4 py-2 rounded"
-                        style={{
-                          backgroundColor: selectedWeekForMenu === week.weekNumber ? palette.colors.primary : palette.colors.border,
-                          color: selectedWeekForMenu === week.weekNumber ? 'white' : palette.colors.text
-                        }}
-                      >
-                        Неделя {week.weekNumber}
-                      </button>
-                    ))}
-                  </div>
-
-                  {selectedWeekForMenu && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {categories.map(cat => {
-                        const weekDishes = dishes.filter(d => d.weekNumber === selectedWeekForMenu && d.category === cat);
-                        if (weekDishes.length === 0) return null;
-                        return (
-                          <div key={cat} className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
-                            <h4 className="font-bold mb-2" style={{ color: palette.colors.primary }}>{categoryLabels[cat]}</h4>
-                            {weekDishes.map(dish => (
-                              <div key={dish.id} className="min-w-0 break-words py-1">
-                                <span>{dish.name}</span>
-                              </div>
-                            ))}
-                          </div>
-                        );
-                      })}
-                      {dishes.filter(d => d.weekNumber === selectedWeekForMenu).length === 0 && (
-                        <p style={{ color: palette.colors.textSecondary }}>Нет блюд для этой недели</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
             {/* Menu Tab */}
             {activeTab === 'menu' && (
               <div className="space-y-6">
-                <h2 className="text-2xl font-bold mb-6">Управление меню</h2>
+                <h2 className="text-2xl font-bold mb-6">Текущее меню</h2>
+                <OmskSupplierImport onSaved={() => loadData(false)} />
 
                 {/* Add new dish form */}
-                <div className="p-4 rounded-lg" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border, borderWidth: 1 }}>
-                  <h3 className="font-bold mb-4">Добавить блюдо</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                <details className="p-4 rounded-lg border" style={{ backgroundColor: palette.colors.cardBg, borderColor: palette.colors.border }}>
+                  <summary className="font-medium cursor-pointer">Добавить блюдо вручную</summary>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 my-4">
                     <AdminInput id="omsk-dish-new-name" label="Название блюда"
                       type="text"
                       placeholder="Название блюда"
@@ -963,16 +882,6 @@ const OmskAdmin: React.FC = () => {
                     >
                       {categories.map(cat => (
                         <option key={cat} value={cat}>{categoryLabels[cat]}</option>
-                      ))}
-                    </AdminSelect>
-                    <AdminSelect id="omsk-dish-new-weekNumber" label="Неделя меню"
-                      value={newDish.weekNumber}
-                      onChange={e => setNewDish({ ...newDish, weekNumber: parseInt(e.target.value) })}
-                      className="w-full min-w-0 px-3 py-2 rounded border"
-                      style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
-                    >
-                      {[1,2,3,4,5].map(w => (
-                        <option key={w} value={w}>Неделя {w}</option>
                       ))}
                     </AdminSelect>
                   </div>
@@ -1063,7 +972,7 @@ const OmskAdmin: React.FC = () => {
                   >
                     {saving ? 'Сохранение...' : 'Добавить'}
                   </button>
-                </div>
+                </details>
 
                 {editingDishId && editForm && (
                   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -1086,16 +995,6 @@ const OmskAdmin: React.FC = () => {
                         >
                           {categories.map(cat => (
                             <option key={cat} value={cat}>{categoryLabels[cat]}</option>
-                          ))}
-                        </AdminSelect>
-                        <AdminSelect id="omsk-dish-edit-weekNumber" label="Неделя меню"
-                          value={editForm.weekNumber || 1}
-                          onChange={e => setEditForm({ ...editForm, weekNumber: parseInt(e.target.value) })}
-                          className="w-full min-w-0 px-3 py-2 rounded border"
-                          style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.background, color: palette.colors.text }}
-                        >
-                          {[1,2,3,4,5].map(w => (
-                            <option key={w} value={w}>Неделя {w}</option>
                           ))}
                         </AdminSelect>
                       </div>
@@ -1138,17 +1037,18 @@ const OmskAdmin: React.FC = () => {
                   </div>
                 )}
 
+                {!dishes.some(dish => dish.isActive) && <p className="oa-sub">В меню пока нет основных блюд. Загрузите файл поставщика или добавьте блюдо вручную.</p>}
                 {/* Dishes by category */}
                 {categories.map(category => {
-                  const categoryDishes = dishes.filter(d => d.category === category);
+                  const categoryDishes = dishes.filter(d => d.category === category && d.isActive);
                   if (categoryDishes.length === 0) return null;
                   return (
                     <div key={category} className="space-y-2">
                       <h3 className="text-lg font-bold" style={{ color: palette.colors.primary }}>
-                        {categoryLabels[category]} ({categoryDishes.filter(d => d.isActive).length})
+                        {categoryLabels[category]} ({categoryDishes.length})
                       </h3>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {categoryDishes.filter(d => d.isActive).map(dish => (
+                        {categoryDishes.map(dish => (
                           <div
                             key={dish.id}
                             className="min-w-0 break-words p-3 rounded flex flex-col gap-3"
@@ -1161,7 +1061,7 @@ const OmskAdmin: React.FC = () => {
                             <div>
                               <div className="font-medium">{dish.name}</div>
                               <div className="text-sm" style={{ color: palette.colors.textSecondary }}>
-                                Неделя {dish.weekNumber}
+                                {dish.price?.toLocaleString('ru-RU')} ₽
                               </div>
                               {(dish.composition || dish.protein || dish.carbs || dish.fats) && (
                                 <div className="text-xs" style={{ color: palette.colors.textSecondary }}>
@@ -1895,10 +1795,14 @@ const OmskAdmin: React.FC = () => {
                       style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
                     />
                     <button
+                      disabled={deletingOrderId !== null}
                       onClick={() => {
+                        const requestVersion = ++ordersRequestVersion.current;
                         fetch(`/api/omsk/orders/${selectedDate}?address=all`)
                           .then(res => res.json())
-                          .then(data => setOrders(data));
+                          .then(data => {
+                            if (requestVersion === ordersRequestVersion.current) setOrders(Array.isArray(data) ? data : []);
+                          });
                       }}
                       className="px-4 py-2 rounded text-white"
                       style={{ backgroundColor: palette.colors.primary }}
@@ -1907,6 +1811,13 @@ const OmskAdmin: React.FC = () => {
                     </button>
                   </div>
                 </div>
+
+                {orderDeletionNotice && (
+                  <p ref={deletionNoticeRef} role="status" tabIndex={-1} className="rounded border border-green-600 p-3 focus-visible:outline focus-visible:outline-2"
+                    style={{ backgroundColor: palette.colors.cardBg, color: palette.colors.text }}>
+                    {orderDeletionNotice}
+                  </p>
+                )}
 
                 {/* Date range for export */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-end gap-4 mb-4">
@@ -1933,7 +1844,7 @@ const OmskAdmin: React.FC = () => {
                   >
                     <option value="all">Все адреса</option>
                     <option value="office">Офис</option>
-                    <option value="coffee-shop">Кофейня</option>
+                    <option value="coffee-shop">Все кофейни</option>
                   </AdminSelect>
                   <button
                     onClick={exportToExcel}
@@ -1986,6 +1897,19 @@ const OmskAdmin: React.FC = () => {
                               {order.address} • {order.orderDate}
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            aria-label={`Удалить заказ ${order.employeeName}`}
+                            disabled={deletingOrderId !== null}
+                            onClick={() => {
+                              setOrderToDelete(order);
+                              setDeleteOrderError(null);
+                              setOrderDeletionNotice(null);
+                            }}
+                            className="min-h-[44px] shrink-0 self-start rounded border border-red-600 px-3 py-2 text-sm font-semibold text-red-600 cursor-pointer hover:bg-red-600 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 active:opacity-70 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            Удалить
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -2090,7 +2014,20 @@ const OmskAdmin: React.FC = () => {
             )}
           </>
         )}
-      </main>
+        </main>
+      </div>
+      <ConfirmModal
+        open={orderToDelete !== null}
+        title="Удалить заказ?"
+        message={orderToDelete ? `Удалить заказ сотрудника «${orderToDelete.employeeName}» на ${orderToDelete.orderDate}? Это действие нельзя отменить.` : ''}
+        confirmText="Удалить"
+        cancelText="Отмена"
+        intent="danger"
+        busy={deletingOrderId !== null}
+        error={deleteOrderError}
+        onConfirm={() => { void handleDeleteOrder(); }}
+        onCancel={() => { if (!deletionInFlight.current) setOrderToDelete(null); }}
+      />
     </div>
   );
 };

@@ -131,6 +131,21 @@ const normalizeAddress = (address: string): string => {
 const App: React.FC = () => {
   useEffect(() => clearLegacyAdminCodes(), []);
 
+  // Preserve the previous Omsk selection before the shared city form resets its address.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('omsk_selectedAddress') !== null) return;
+      const saved = localStorage.getItem('selectedAddress');
+      if (!saved) return;
+      const id = saved.startsWith('"') ? JSON.parse(saved) : saved;
+      if (CITY_ADDRESSES.omsk.some(cafe => cafe.id === id && id !== 'office')) {
+        localStorage.setItem('omsk_selectedAddress', JSON.stringify(id));
+      }
+    } catch {
+      // Storage can be unavailable or contain a malformed legacy value.
+    }
+  }, []);
+
   const initialEmployeeOrderState: Omit<EmployeeOrder, 'id' | 'timestamp'> & { items: CurrentOrderItem[] } = {
     employeeName: '',
     department: '',

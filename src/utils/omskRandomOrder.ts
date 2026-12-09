@@ -1,3 +1,5 @@
+import { MAX_ORDER_PRICE, omskDishPrice, sumPrices } from './omskPricing';
+
 /** Pick a random dish from the list, preferring dishes not in avoidIds (for day-to-day variety). */
 export function pickRandomDish(dishes: any[], avoidIds: string[] = []): any | null {
   if (!dishes || dishes.length === 0) return null;
@@ -21,31 +23,25 @@ export function buildRandomOrderItems(menuData: {
   const hotDishes = weekMenu.filter((d) => d.category === 'hot');
   const saladDishes = weekMenu.filter((d) => d.category === 'salad');
 
-  const available = {
-    soup: soups.length > 0,
-    broth: broths.length > 0,
-    hot: hotDishes.length > 0,
-    salad: saladDishes.length > 0,
-    vegan: veganItems.length > 0,
-    other: otherItems.length > 0,
-    garnish: garnishes.length > 0,
-    sauce: sauces.length > 0,
-    pastry: pastries.length > 0,
-  };
-
-  type Combo = { items: string[]; price: number };
-  let allCombos: Combo[] = [];
-
-  if (available.soup && available.salad) allCombos.push({ items: ['soup', 'salad'], price: 450 });
-  if (available.hot && available.salad) allCombos.push({ items: ['hot', 'salad'], price: 450 });
-  if (available.broth && available.hot) allCombos.push({ items: ['broth', 'hot'], price: 450 });
-  if (available.hot && available.vegan) allCombos.push({ items: ['hot', 'vegan'], price: 400 });
-  if (available.hot && available.other) allCombos.push({ items: ['hot', 'other'], price: 450 });
-  if (available.broth && available.salad) allCombos.push({ items: ['broth', 'salad'], price: 400 });
-  if (available.soup) allCombos.push({ items: ['soup'], price: 250 });
-  if (available.hot) allCombos.push({ items: ['hot'], price: 250 });
-  if (available.salad) allCombos.push({ items: ['salad'], price: 200 });
-  if (available.broth) allCombos.push({ items: ['broth'], price: 200 });
+  const pools: Record<string, any[]> = { soup: soups, hot: hotDishes, salad: saladDishes, broth: broths,
+    vegan: veganItems, other: otherItems };
+  const combinations = [
+    ['soup', 'salad'], ['hot', 'salad'], ['broth', 'hot'], ['hot', 'vegan'],
+    ['hot', 'other'], ['broth', 'salad'], ['soup'], ['hot'], ['salad'], ['broth'],
+  ];
+  // Choose only combinations that fit the limit at the current menu prices.
+  let allCombos: { items: string[]; dishes: any[]; price: number }[] = [];
+  for (const categories of combinations) {
+    const [first, second] = categories;
+    if (second && !pools[second].length) continue;
+    const minSidePrice = second ? pools[second].reduce((min, d) => Math.min(min, omskDishPrice(d, second)), Infinity) : 0;
+    const affordable = pools[first].filter(d => sumPrices(omskDishPrice(d, first), minSidePrice) <= MAX_ORDER_PRICE);
+    const left = pickRandomDish(affordable, avoidDishIds);
+    if (!left) continue;
+    const firstPrice = omskDishPrice(left, first);
+    const right = second && pickRandomDish(pools[second].filter(d => sumPrices(firstPrice, omskDishPrice(d, second)) <= MAX_ORDER_PRICE), avoidDishIds);
+    allCombos.push({ items: categories, dishes: right ? [left, right] : [left], price: sumPrices(firstPrice, omskDishPrice(right, second)) });
+  }
 
   if (avoidCategories.length > 0) {
     const filteredCombos = allCombos.filter((combo) => !combo.items.some((i) => avoidCategories.includes(i)));
@@ -58,16 +54,15 @@ export function buildRandomOrderItems(menuData: {
   const selectedCombo = allCombos[0];
 
   const items: any[] = [];
-
-  for (const itemType of selectedCombo.items) {
+  for (const [index, itemType] of selectedCombo.items.entries()) {
+    const dish = selectedCombo.dishes[index];
     switch (itemType) {
       case 'soup': {
-        const dish = pickRandomDish(soups, avoidDishIds);
         items.push({
           dishId: dish.id,
           dishName: dish.name,
           category: dish.category,
-          price: 250,
+          price: omskDishPrice(dish, itemType),
           protein: dish.protein,
           carbs: dish.carbs,
           fats: dish.fats,
@@ -79,12 +74,11 @@ export function buildRandomOrderItems(menuData: {
         break;
       }
       case 'broth': {
-        const dish = pickRandomDish(broths, avoidDishIds);
         items.push({
           dishId: dish.id,
           dishName: dish.name,
           category: dish.category,
-          price: 200,
+          price: omskDishPrice(dish, itemType),
           protein: dish.protein,
           carbs: dish.carbs,
           fats: dish.fats,
@@ -96,7 +90,6 @@ export function buildRandomOrderItems(menuData: {
         break;
       }
       case 'hot': {
-        const dish = pickRandomDish(hotDishes, avoidDishIds);
         const hasGarnishOption = !dish.noGarnish && garnishes.length > 0;
         const selectedGarnish = hasGarnishOption ? garnishes[Math.floor(Math.random() * garnishes.length)] : null;
         const selectedSauce = sauces.length > 0 ? sauces[Math.floor(Math.random() * sauces.length)] : null;
@@ -105,7 +98,7 @@ export function buildRandomOrderItems(menuData: {
           dishId: dish.id,
           dishName: dish.name,
           category: 'hot',
-          price: 250,
+          price: omskDishPrice(dish, itemType),
           protein: dish.protein,
           carbs: dish.carbs,
           fats: dish.fats,
@@ -134,12 +127,11 @@ export function buildRandomOrderItems(menuData: {
         break;
       }
       case 'salad': {
-        const dish = pickRandomDish(saladDishes, avoidDishIds);
         items.push({
           dishId: dish.id,
           dishName: dish.name,
           category: 'salad',
-          price: 200,
+          price: omskDishPrice(dish, itemType),
           protein: dish.protein,
           carbs: dish.carbs,
           fats: dish.fats,
@@ -151,12 +143,11 @@ export function buildRandomOrderItems(menuData: {
         break;
       }
       case 'vegan': {
-        const dish = pickRandomDish(veganItems, avoidDishIds);
         items.push({
           dishId: dish.id,
           dishName: dish.name,
           category: 'vegan',
-          price: dish.price || 200,
+          price: omskDishPrice(dish, itemType),
           protein: dish.protein,
           carbs: dish.carbs,
           fats: dish.fats,
@@ -168,12 +159,11 @@ export function buildRandomOrderItems(menuData: {
         break;
       }
       case 'other': {
-        const dish = pickRandomDish(otherItems, avoidDishIds);
         items.push({
           dishId: dish.id,
           dishName: dish.name,
           category: 'other',
-          price: dish.price || 200,
+          price: omskDishPrice(dish, itemType),
           protein: dish.protein,
           carbs: dish.carbs,
           fats: dish.fats,
@@ -196,14 +186,4 @@ export function buildRandomOrderItems(menuData: {
   return items;
 }
 
-export const OMSK_CATEGORY_PRICES: Record<string, number> = {
-  soup: 250,
-  broth: 200,
-  hot: 250,
-  salad: 200,
-  vegan: 200,
-  other: 200,
-  pastry: 0,
-  garnish: 0,
-  sauce: 0,
-};
+export { OMSK_CATEGORY_PRICES, MAX_ORDER_PRICE, omskDishPrice } from './omskPricing';

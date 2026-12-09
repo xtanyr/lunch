@@ -4,8 +4,11 @@ import path from 'path';
 import cors from 'cors';
 import { fileURLToPath } from 'url';
 import XLSX from 'xlsx';
+import { computeCurrentOrderTotal } from './src/server/omskExport.ts';
+import { MAX_ORDER_PRICE, omskDishPrice, sumPrices } from './src/utils/omskPricing.ts';
 import dotenv from 'dotenv';
 import { createAdminAuth } from './src/server/adminAuth.ts';
+import { readSupplierMenu, saveSupplierMenu } from './src/server/omskSupplierMenu.ts';
 import { createOrderDeletionToken, matchesOrderDeletionToken } from './src/server/orderDeletion.ts';
 
 dotenv.config();
@@ -54,6 +57,7 @@ import {
   getPastries,
   getPastriesAdmin,
   updatePastries,
+  getDisabledCafeKeys,
   getSetting,
   setSetting,
   addOrderLog,
@@ -585,48 +589,6 @@ function addItemToExportSummaries(item, garnishes, sauces, dishSummary, garnishS
   }
 }
 
-// Base prices by category (mirror OmskOrderForm CATEGORY_PRICES on the client)
-const OMSK_CATEGORY_PRICES = {
-  soup: 250,
-  broth: 200,
-  hot: 250,
-  salad: 200,
-  vegan: 200,
-  other: 200,
-  pastry: 0,
-  garnish: 0,
-  sauce: 0,
-};
-
-/**
- * Recompute a dish's price at export time from the CURRENT menu, so that
- * admin price changes in the menu ("docs") apply to old orders as well,
- * instead of relying on the price snapshot stored when the order was placed.
- */
-function computeCurrentItemPrice(item, priceMaps) {
-  const category = item.category;
-  if (category === 'garnish' || category === 'sauce' || category === 'pastry') return 0;
-  if (category === 'vegan') {
-    const p = priceMaps.vegan[item.dishId];
-    if (typeof p === 'number' && p > 0) return p;
-    return typeof item.price === 'number' && item.price > 0 ? item.price : OMSK_CATEGORY_PRICES.vegan;
-  }
-  if (category === 'other') {
-    const p = priceMaps.other[item.dishId];
-    if (typeof p === 'number' && p > 0) return p;
-    return typeof item.price === 'number' && item.price > 0 ? item.price : OMSK_CATEGORY_PRICES.other;
-  }
-  // soup / broth / hot / salad — use current week-menu price if set, else category base price
-  const p = priceMaps.week[item.dishId];
-  if (typeof p === 'number' && p > 0) return p;
-  return OMSK_CATEGORY_PRICES[category] || 0;
-}
-
-function computeCurrentOrderTotal(order, priceMaps) {
-  if (!order.items || !Array.isArray(order.items)) return order.totalPrice || 0;
-  return order.items.reduce((sum, item) => sum + computeCurrentItemPrice(item, priceMaps), 0);
-}
-
 app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
   if (!omskDbReady) {
     return res.status(503).json({ error: 'Omsk database not available' });
@@ -640,15 +602,13 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
   
   try {
     // Get garnishes and sauces for name lookup
-    const garnishes = getGarnishes();
-    const sauces = getSauces();
+    const garnishes = getGarnishesAdmin();
+    const sauces = getSaucesAdmin();
 
-    // Build CURRENT price maps from the live menu so that price changes in the
-    // menu apply to old orders at export time (instead of stored snapshots).
-    const activeWeek = getActiveWeek();
-    const weekMenuItems = activeWeek ? getWeekMenuItems(activeWeek.weekNumber) : [];
-    const veganItemsAll = getVeganItems();
-    const otherItemsAll = getOtherItems();
+    // Include hidden versions so previous orders retain their menu prices.
+    const weekMenuItems = omskDb.prepare('SELECT id, price FROM week_menu_items').all();
+    const veganItemsAll = getVeganItemsAdmin();
+    const otherItemsAll = getOtherItemsAdmin();
     const priceMaps = {
       week: {},
       vegan: {},
@@ -658,22 +618,12 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
     veganItemsAll.forEach(d => { priceMaps.vegan[d.id] = d.price; });
     otherItemsAll.forEach(d => { priceMaps.other[d.id] = d.price; });
 
-    // Create lookup maps
-    const garnishMap = {};
-    garnishes.forEach(g => garnishMap[g.id] = g.name);
-    
-    const sauceMap = {};
-    sauces.forEach(s => sauceMap[s.id] = s.name);
-    
-    // Import CITY_ADDRESSES for address name lookup
-    let addressMap = {};
-    Object.values(CITY_ADDRESSES).flat().forEach(addr => {
-      addressMap[addr.id] = addr.label;
-    });
-    
-    // Add office floor addresses
-    addressMap = { ...addressMap, ...OMSK_OFFICE_ADDRESSES };
-    
+    const addressMap = {
+      ...Object.fromEntries(CITY_ADDRESSES.omsk.map(addr => [addr.id, addr.label])),
+      ...OMSK_OFFICE_ADDRESSES,
+      'coffee-shop': 'Кофейня',
+    };
+
     let orders;
     try {
       orders = getOrdersByDateRange(startDate, endDate, address || 'all');
@@ -682,7 +632,9 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch orders from database' });
     }
     
-    console.log('Export: Found', orders.length, 'orders for date range', startDate, 'to', endDate);
+    for (const order of orders) {
+      order.totalPrice = computeCurrentOrderTotal(order, priceMaps);
+    }
     
     // Group orders by date
     const ordersByDate = {};
@@ -748,7 +700,7 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
             let deptTotal = 0;
             
             deptOrders.forEach(order => {
-              deptTotal += computeCurrentOrderTotal(order, priceMaps);
+              deptTotal = sumPrices(deptTotal, order.totalPrice);
               
               if (!order.items || !Array.isArray(order.items)) return;
               
@@ -790,7 +742,7 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
           
           // Process all orders to collect summaries
           addressOrders.forEach(order => {
-            addressTotal += computeCurrentOrderTotal(order, priceMaps);
+            addressTotal = sumPrices(addressTotal, order.totalPrice);
             
             if (!order.items || !Array.isArray(order.items)) return;
             
@@ -879,17 +831,17 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
     orders.forEach(order => {
       const addr = order.address || 'unknown';
       const orderDate = order.orderDate;
-      const totalPrice = computeCurrentOrderTotal(order, priceMaps);
+      const totalPrice = order.totalPrice;
 
       if (!addressDailyTotals[addr]) {
         addressDailyTotals[addr] = {};
         allDates.forEach(date => addressDailyTotals[addr][date] = 0);
       }
-      addressDailyTotals[addr][orderDate] += totalPrice;
+      addressDailyTotals[addr][orderDate] = sumPrices(addressDailyTotals[addr][orderDate], totalPrice);
 
-      addressGrandTotals[addr] = (addressGrandTotals[addr] || 0) + totalPrice;
-      dailyGrandTotals[orderDate] += totalPrice;
-      overallGrandTotal += totalPrice;
+      addressGrandTotals[addr] = sumPrices(addressGrandTotals[addr] || 0, totalPrice);
+      dailyGrandTotals[orderDate] = sumPrices(dailyGrandTotals[orderDate], totalPrice);
+      overallGrandTotal = sumPrices(overallGrandTotal, totalPrice);
     });
 
     // Add address rows to summaryData
@@ -928,6 +880,38 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
   }
 });
 
+const omskCafes = CITY_ADDRESSES.omsk.filter(address => address.id !== 'office');
+const cafeKey = id => `cafe_disabled:${id}`;
+const isCafeEnabled = id => getSetting(cafeKey(id)) !== '1';
+const unavailableAddress = { code: 'ADDRESS_DISABLED', error: 'Кофейня недоступна для заказа. Выберите другой адрес.' };
+
+function isOmskAddressAvailable(address) {
+  return Object.hasOwn(OMSK_OFFICE_ADDRESSES, address)
+    || (omskCafes.some(cafe => cafe.id === address) && isCafeEnabled(address));
+}
+
+app.get('/api/omsk/cafes', (req, res) => {
+  if (!omskDbReady) return res.sendStatus(503);
+  const disabled = getDisabledCafeKeys();
+  res.set('Cache-Control', 'no-store').json(omskCafes.filter(cafe => !disabled.has(cafeKey(cafe.id))));
+});
+
+app.get('/api/omsk/admin/cafes', requireOmskAdmin, (req, res) => {
+  if (!omskDbReady) return res.sendStatus(503);
+  const disabled = getDisabledCafeKeys();
+  res.set('Cache-Control', 'no-store').json(omskCafes.map(cafe => ({ ...cafe, enabled: !disabled.has(cafeKey(cafe.id)) })));
+});
+
+app.patch('/api/omsk/admin/cafes/:id', requireOmskAdmin, (req, res) => {
+  if (!omskDbReady) return res.sendStatus(503);
+  const cafe = omskCafes.find(item => item.id === req.params.id);
+  if (!cafe) return res.status(404).json({ error: 'Кофейня не найдена.' });
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'Укажите доступность кофейни.' });
+  setSetting(cafeKey(cafe.id), enabled ? '0' : '1');
+  res.json({ ...cafe, enabled });
+});
+
 // Check if user can order today
 app.get('/api/omsk/can-order', (req, res) => {
   if (!omskDbReady) {
@@ -941,6 +925,7 @@ app.get('/api/omsk/can-order', (req, res) => {
   }
   
   try {
+    if (!isOmskAddressAvailable(address)) return res.json({ canOrder: false, ...unavailableAddress });
     // Normalize office addresses for duplicate check
     const normalizedAddress = (address === 'office_10' || address === 'office_14') ? 'office' : address;
     const hasOrderedToday = hasUserOrderedToday(employeeName, department, orderDate, normalizedAddress);
@@ -951,17 +936,57 @@ app.get('/api/omsk/can-order', (req, res) => {
   }
 });
 
+function priceOmskOrder(requested) {
+  const weekly = getMenuItems();
+  const dishes = new Map([
+    ['hot', weekly], ['salad', weekly], ['soup', weekly], ['broth', weekly],
+    ['vegan', getVeganItems()], ['other', getOtherItems()], ['pastry', getPastries()],
+  ]);
+  const garnishes = getGarnishes();
+  const sauces = getSauces();
+  const stale = { error: 'Меню изменилось. Обновите страницу и выберите блюда заново.' };
+  const items = [];
+  const selected = new Set();
+  for (const item of requested) {
+    const category = item?.category;
+    const section = dishes.get(category);
+    const dish = section?.find(d => d.id === item.dishId);
+    if (!dish || (section === weekly && dish.category !== category)) return stale;
+    const slot = category === 'broth' ? 'soup' : category;
+    if (selected.has(slot)) return { error: 'Выберите одно блюдо в каждом разделе.' };
+    selected.add(slot);
+    const priced = { ...item, dishName: dish.name, price: omskDishPrice(dish, category) };
+    if (item.garnish) {
+      const garnish = garnishes.find(g => g.id === item.garnish);
+      if (!garnish || category !== 'hot' || dish.noGarnish) return stale;
+      priced.garnishName = garnish.name;
+    }
+    if (item.sauce) {
+      const sauce = sauces.find(s => s.id === item.sauce);
+      if (!sauce || !['hot', 'vegan', 'other'].includes(category)) return stale;
+      priced.sauceName = sauce.name;
+    }
+    items.push(priced);
+  }
+  if (selected.has('pastry') && !selected.has('soup')) return { error: 'Выпечка доступна с супом или бульоном.' };
+  const totalPrice = sumPrices(...items.map(item => item.price));
+  if (totalPrice > MAX_ORDER_PRICE) return { error: `Сумма заказа превышает лимит ${MAX_ORDER_PRICE} ₽.` };
+  return { items, totalPrice };
+}
+
 app.post('/api/omsk/orders', express.json(), (req, res) => {
   const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket?.remoteAddress || 'unknown';
   
   if (!omskDbReady) {
     return res.status(503).json({ error: 'Omsk database not available' });
   }
-  const { employeeName, department, orderDate, items, address, totalPrice, floor } = req.body;
+  const { employeeName, department, orderDate, items: requested, address, floor } = req.body;
   
-  if (!employeeName || !orderDate || !items || typeof address !== 'string') {
+  if (!employeeName || !orderDate || !Array.isArray(requested) || !requested.length || typeof address !== 'string') {
     return res.status(400).json({ error: 'Missing required fields' });
   }
+
+  if (!isOmskAddressAvailable(address)) return res.status(409).json(unavailableAddress);
 
   // Check if user already ordered today
   const normalizedAddress = (address === 'office_10' || address === 'office_14') ? 'office' : address;
@@ -982,6 +1007,8 @@ app.post('/api/omsk/orders', express.json(), (req, res) => {
   }
 
   try {
+    const { items, totalPrice, error } = priceOmskOrder(requested);
+    if (error) return res.status(400).json({ error });
     const cancellation = createOrderDeletionToken();
     const newOrder = {
       id: `order-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -1104,12 +1131,14 @@ app.post('/api/omsk/dishes', requireOmskAdmin, express.json(), (req, res) => {
     return res.status(400).json({ error: 'Invalid weekNumber (must be 1-5)' });
   }
   try {
+    const activeWeek = getActiveWeek();
+    if (!activeWeek) return res.status(409).json({ error: 'Нет активного меню.' });
     const newDish = {
       id: `dish-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
       name,
       category,
       price: price || 0,
-      weekNumber: weekNumber || 1,
+      weekNumber: activeWeek.weekNumber,
       composition: composition || null,
       protein: protein !== undefined && protein !== '' ? parseFloat(protein) : null,
       carbs: carbs !== undefined && carbs !== '' ? parseFloat(carbs) : null,
@@ -1121,7 +1150,7 @@ app.post('/api/omsk/dishes', requireOmskAdmin, express.json(), (req, res) => {
       isActive: true,
       noGarnish: req.body.noGarnish || false
     };
-    const items = getMenuItems();
+    const items = getMenuItemsAdmin();
     items.push(newDish);
     updateMenuItems(items);
     res.status(201).json(newDish);
@@ -1138,7 +1167,7 @@ app.patch('/api/omsk/dishes/:id', requireOmskAdmin, express.json(), (req, res) =
   const { id } = req.params;
   const updates = req.body;
   try {
-    const items = getMenuItems();
+    const items = getMenuItemsAdmin();
     const index = items.findIndex((item) => item.id === id);
     if (index === -1) {
       return res.status(404).json({ error: 'Dish not found' });
@@ -1158,7 +1187,7 @@ app.delete('/api/omsk/dishes/:id', requireOmskAdmin, (req, res) => {
   }
   const { id } = req.params;
   try {
-    const items = getMenuItems();
+    const items = getMenuItemsAdmin();
     const filtered = items.filter((item) => item.id !== id);
     updateMenuItems(filtered);
     res.status(204).end();
@@ -1776,6 +1805,35 @@ app.delete('/api/omsk/sauces/:id', requireOmskAdmin, (req, res) => {
 });
 
 // Excel import for garnishes and sauces
+app.post('/api/omsk/import/supplier/:action', requireOmskAdmin,
+  express.raw({ type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', limit: '10mb' }), (req, res) => {
+    const { action } = req.params;
+    if (!['preview', 'apply'].includes(action)) return res.sendStatus(404);
+    if (!omskDbReady) return res.status(503).json({ error: 'База меню недоступна.' });
+    const { sheet, week } = req.query;
+    if (sheet !== undefined && typeof sheet !== 'string') return res.sendStatus(400);
+    if (action === 'apply' && (typeof sheet !== 'string' || (week !== undefined && (typeof week !== 'string' || !/^[1-5]$/.test(week))))) {
+      return res.status(400).json({ error: 'Проверьте параметры загрузки меню.' });
+    }
+    let preview;
+    try {
+      preview = readSupplierMenu(req.body, sheet);
+    } catch {
+      return res.status(400).json({ error: 'Не удалось прочитать лист. Проверьте файл .xlsx и повторите загрузку.' });
+    }
+    if (action === 'preview') return res.json(preview);
+    if (preview.errors.length) return res.status(422).json({ error: preview.errors.join('\n') });
+    try {
+      // Older clients may still target a specific week. The current UI replaces the live menu.
+      const target = week === undefined ? getActiveWeek()?.weekNumber : Number(week);
+      if (!target) return res.status(409).json({ error: 'Нет активного меню. Изменения не внесены.' });
+      return res.json(saveSupplierMenu(omskDb, target, preview.items));
+    } catch (error) {
+      console.error('Supplier menu import failed:', error);
+      return res.status(500).json({ error: 'Не удалось сохранить меню. Изменения отменены.' });
+    }
+  });
+
 app.post('/api/omsk/import/garnishes-sauces', requireOmskAdmin, express.raw({ type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', limit: '10mb' }), (req, res) => {
   if (!omskDbReady) {
     return res.status(503).json({ error: 'Omsk database not available' });
@@ -1884,7 +1942,7 @@ app.post('/api/omsk/admin/migrate-garnish-sauce', requireOmskAdmin, (req, res) =
                   garnishIds.add(garnishValue);
                 }
               }
-            } else if (typeof garnishValue === 'string' && !garnishNames.has(garnishValue.toLowerCase())) {
+            } else if (typeof garnishValue === 'string' && !garnishIds.has(garnishValue) && !garnishNames.has(garnishValue.toLowerCase())) {
               if (!newGarnishes.find(g => g.name.toLowerCase() === garnishValue.toLowerCase())) {
                 const id = `garnish_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
                 newGarnishes.push({ id, name: garnishValue });
@@ -1905,7 +1963,7 @@ app.post('/api/omsk/admin/migrate-garnish-sauce', requireOmskAdmin, (req, res) =
                   sauceIds.add(sauceValue);
                 }
               }
-            } else if (typeof sauceValue === 'string' && !sauceNames.has(sauceValue.toLowerCase())) {
+            } else if (typeof sauceValue === 'string' && !sauceIds.has(sauceValue) && !sauceNames.has(sauceValue.toLowerCase())) {
               if (!newSauces.find(s => s.name.toLowerCase() === sauceValue.toLowerCase())) {
                 const id = `sauce_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
                 newSauces.push({ id, name: sauceValue });
@@ -2692,6 +2750,11 @@ app.post('/api/orders', express.json(), (req, res) => {
   const { employeeName, department, orderDate, items, address, city } = req.body;
   if (!employeeName || !orderDate || !items || typeof address !== 'string') {
     return res.status(400).json({ error: 'Missing required fields' });
+  }
+
+  if ((!city || city === 'omsk') && omskCafes.some(cafe => cafe.id === address)) {
+    if (!omskDbReady) return res.sendStatus(503);
+    if (!isCafeEnabled(address)) return res.status(409).json(unavailableAddress);
   }
 
   // Check if order date is disabled
