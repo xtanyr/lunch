@@ -710,19 +710,19 @@ const App: React.FC = () => {
         </ThemeProvider>
       } />
       <Route path="/omsk/admin" element={
-        <ThemeProvider>
+        <ThemeProvider key="omsk" omsk>
           <RequireOmskAdmin>
             <OmskAdmin />
           </RequireOmskAdmin>
         </ThemeProvider>
       } />
       <Route path="/omsk/admin/login" element={
-        <ThemeProvider>
+        <ThemeProvider key="omsk" omsk>
           <OmskAdminLogin />
         </ThemeProvider>
       } />
        <Route path="/omsk/*" element={
-         <ThemeProvider>
+         <ThemeProvider key="omsk" omsk>
            <OmskApp />
          </ThemeProvider>
        } />

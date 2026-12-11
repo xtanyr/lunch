@@ -12,6 +12,15 @@
   overflow-wrap: anywhere;
 }
 .omsk-admin[data-theme="march7th"] { --accent: #a42b61; --wash: #fff0f6; }
+.omsk-admin[data-theme="redhead-nikitos"],
+.omsk-admin[data-theme="denchik-tema"] {
+  --canvas: var(--color-background);
+  --line: var(--color-border);
+  --muted: var(--color-text-secondary);
+  --on: var(--color-secondary);
+}
+.omsk-admin[data-theme="redhead-nikitos"] { --accent: var(--color-primary); --wash: #F7DBBF; }
+.omsk-admin[data-theme="denchik-tema"] { --accent: var(--color-accent); --wash: #222D47; color-scheme: dark; }
 .omsk-admin[data-theme="dark"] {
   --line: #44444b; --muted: #c1c3ce; --accent: #b6baff; --wash: #343458;
   --canvas: #18181b; --on: #58dfac; color-scheme: dark;

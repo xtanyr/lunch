@@ -12,12 +12,13 @@ const Header: React.FC<HeaderProps> = ({ children }) => {
   const isOmsk = location.pathname.startsWith('/omsk');
   const isSpb = location.pathname.startsWith('/spb');
   const { palette } = useTheme();
+  const headerText = palette.omskOnly ? palette.colors.text : 'white';
 
   return (
-    <header className="px-4 py-3 sm:p-5 shadow-md sticky top-0 z-40" style={{ backgroundColor: '#1f2937' }}>
+    <header className="px-4 py-3 sm:p-5 shadow-md sticky top-0 z-40" style={{ backgroundColor: palette.omskOnly ? palette.colors.cardBg : '#1f2937' }}>
       <div className="container mx-auto flex justify-between items-center">
         <div className="flex items-center gap-2 sm:gap-4">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Обеды</h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight" style={{ color: headerText }}>Обеды</h1>
           {!isAdmin && (
             <Link 
               to={isOmsk ? "/omsk/admin" : isSpb ? "/spb/admin" : "/admin"} 

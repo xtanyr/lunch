@@ -460,7 +460,7 @@ setSelectedAggregateDate(nextDate);
             <div className="text-center p-4" style={{ color: palette.colors.textSecondary }}>Нет заказов на эту дату</div>
           ) : (
             <div className="space-y-2 overflow-visible" style={{ maxHeight: 'none' }}>
-              <div className="text-xs p-2 bg-gray-100 rounded" style={{ color: palette.colors.textSecondary }}>
+              <div className="text-xs p-2 rounded" style={{ backgroundColor: palette.colors.cardBg, color: palette.colors.textSecondary }}>
                 Показано {ordersForSelectedDate.length} из {allOrders.length} заказов
               </div>
               {ordersForSelectedDate.map((order: EmployeeOrder) => (

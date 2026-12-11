@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { ColorPalette, getPalette, PALETTES } from './palettes';
+import { ColorPalette, OMSK_PALETTES, PALETTES } from './palettes';
 
 interface ThemeContextType {
   palette: ColorPalette;
@@ -14,13 +14,16 @@ const STORAGE_KEY = 'omsk_theme_id';
 
 interface ThemeProviderProps {
   children: ReactNode;
+  omsk?: boolean;
 }
 
-export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
+export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children, omsk = false }) => {
+  const palettes = omsk ? OMSK_PALETTES : PALETTES;
+  const storageKey = omsk ? 'lunch_theme_omsk' : STORAGE_KEY;
   const [paletteId, setPaletteId] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved && PALETTES.some(p => p.id === saved)) {
+      const saved = localStorage.getItem(storageKey) ?? localStorage.getItem(STORAGE_KEY);
+      if (saved && palettes.some(p => p.id === saved)) {
         return saved;
       }
     } catch {
@@ -29,11 +32,11 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     return 'sparxie'; // Default to Sparxie
   });
 
-  const palette = getPalette(paletteId);
+  const palette = palettes.find(p => p.id === paletteId) ?? palettes[0];
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, paletteId);
+      localStorage.setItem(storageKey, paletteId);
     } catch {
       // localStorage not available
     }
@@ -48,16 +51,16 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     root.style.setProperty('--color-accent', palette.colors.accent);
     root.style.setProperty('--color-border', palette.colors.border);
     root.style.setProperty('--color-card-bg', palette.colors.cardBg);
-  }, [paletteId, palette]);
+  }, [paletteId, palette, storageKey]);
 
   const handlePaletteChange = (id: string) => {
-    if (PALETTES.some(p => p.id === id)) {
+    if (palettes.some(p => p.id === id)) {
       setPaletteId(id);
     }
   };
 
   return (
-    <ThemeContext.Provider value={{ palette, paletteId, setPalette: handlePaletteChange, palettes: PALETTES }}>
+    <ThemeContext.Provider value={{ palette, paletteId, setPalette: handlePaletteChange, palettes }}>
       {children}
     </ThemeContext.Provider>
   );

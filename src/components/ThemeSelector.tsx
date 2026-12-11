@@ -1,24 +1,29 @@
 import React, { useState } from 'react';
 import { useTheme } from '../theme/ThemeContext';
+import type { ColorPalette } from '../theme/palettes';
+
+function swatch(palette: ColorPalette) {
+  const { primary, background, accent } = palette.colors;
+  return palette.omskOnly ? `linear-gradient(90deg, ${background} 50%, ${accent} 50%)` : primary;
+}
 
 const ThemeSelector: React.FC = () => {
-  const { paletteId, setPalette, palettes } = useTheme();
+  const { palette, paletteId, setPalette, palettes } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
-
-  const currentPalette = palettes.find(p => p.id === paletteId);
 
   return (
     <div className="relative">
       <button
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2 px-3 py-1.5 rounded border border-[var(--color-border)] bg-[var(--color-card-bg)] hover:bg-[var(--color-background)] transition-colors"
         style={{ color: 'var(--color-text)' }}
       >
         <div
           className="w-4 h-4 rounded-full"
-          style={{ backgroundColor: currentPalette?.colors.primary }}
+          style={{ background: swatch(palette) }}
         />
-        <span className="text-sm">{currentPalette?.name}</span>
+        <span className="text-sm">{palette.name}</span>
         <svg
           className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
           fill="none"
@@ -40,6 +45,7 @@ const ThemeSelector: React.FC = () => {
           {palettes.map((p) => (
             <button
               key={p.id}
+              aria-pressed={paletteId === p.id}
               onClick={() => {
                 setPalette(p.id);
                 setIsOpen(false);
@@ -51,7 +57,7 @@ const ThemeSelector: React.FC = () => {
             >
               <div
                 className="w-4 h-4 rounded-full"
-                style={{ backgroundColor: p.colors.primary }}
+                style={{ background: swatch(p) }}
               />
               <span className="text-sm">{p.name}</span>
             </button>

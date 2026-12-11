@@ -4,6 +4,7 @@
 export interface ColorPalette {
   id: string;
   name: string;
+  omskOnly?: boolean;
   colors: {
     primary: string;
     secondary: string;
@@ -61,8 +62,42 @@ export const PALETTES: ColorPalette[] = [
   },
 ];
 
+export const OMSK_PALETTES: ColorPalette[] = [
+  ...PALETTES,
+  {
+    id: 'redhead-nikitos',
+    name: 'Redhead Nikitos',
+    omskOnly: true,
+    colors: {
+      primary: '#915032',
+      secondary: '#40634B',
+      background: '#E1EDDD',
+      text: '#27372A',
+      textSecondary: '#516152',
+      accent: '#F3B788',
+      border: '#C6B9A2',
+      cardBg: '#FFF1E4',
+    },
+  },
+  {
+    id: 'denchik-tema',
+    name: 'Denchik Tema',
+    omskOnly: true,
+    colors: {
+      primary: '#506EDA',
+      secondary: '#BAC7D9',
+      background: '#0B0D11',
+      text: '#F0F3F8',
+      textSecondary: '#A8B5C8',
+      accent: '#91B3FF',
+      border: '#434E62',
+      cardBg: '#161A21',
+    },
+  },
+];
+
 export const getPalette = (id: string): ColorPalette => {
-  return PALETTES.find(p => p.id === id) || PALETTES[0]; // Default to Sparxie
+  return OMSK_PALETTES.find(p => p.id === id) || PALETTES[0];
 };
 
 export const getPaletteNames = (): { id: string; name: string }[] => {
