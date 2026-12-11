@@ -63,7 +63,7 @@ export const PALETTES: ColorPalette[] = [
 ];
 
 export const OMSK_PALETTES: ColorPalette[] = [
-  ...PALETTES,
+  ...PALETTES.filter(p => p.id !== 'dark'),
   {
     id: 'redhead-nikitos',
     name: 'Redhead Nikitos',
@@ -97,7 +97,7 @@ export const OMSK_PALETTES: ColorPalette[] = [
 ];
 
 export const getPalette = (id: string): ColorPalette => {
-  return OMSK_PALETTES.find(p => p.id === id) || PALETTES[0];
+  return PALETTES.find(p => p.id === id) ?? OMSK_PALETTES.find(p => p.id === id) ?? PALETTES[0];
 };
 
 export const getPaletteNames = (): { id: string; name: string }[] => {

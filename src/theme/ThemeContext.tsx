@@ -23,6 +23,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children, omsk = f
   const [paletteId, setPaletteId] = useState<string>(() => {
     try {
       const saved = localStorage.getItem(storageKey) ?? localStorage.getItem(STORAGE_KEY);
+      if (omsk && saved === 'dark') return 'denchik-tema';
       if (saved && palettes.some(p => p.id === saved)) {
         return saved;
       }
