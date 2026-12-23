@@ -6,7 +6,7 @@
       <path stroke="#fff4e8" stroke-width="1.2" d="M0 0V-7"/>
       <circle cy="-7" r="1.6" fill="#ffdb85"/>
     </g>
-    <g id="blossom" transform="rotate(-26.565)">
+    <g id="blossom" transform="rotate(-26.565) scale(.7)">
       <use href="#petal"/>
       <use href="#petal" transform="rotate(72)"/>
       <use href="#petal" transform="rotate(144)"/>
@@ -16,7 +16,7 @@
     </g>
   </defs>
   <!-- The rows advance two steps right and one step up across tile edges. -->
-  <g opacity=".23">
+  <g opacity=".14">
     <use href="#blossom" x="24" y="24"/>
     <use href="#blossom" x="168" y="72"/>
     <use href="#blossom" x="72" y="120"/>
