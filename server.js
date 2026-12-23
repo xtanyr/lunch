@@ -59,6 +59,8 @@ import {
   getPastries,
   getPastriesAdmin,
   updatePastries,
+  getCustomCafes,
+  insertCafe,
   getDisabledCafeKeys,
   getSetting,
   setSetting,
@@ -483,6 +485,10 @@ app.get('/api/omsk/orders/:date', (req, res) => {
   const { date } = req.params;
   try {
     const orders = getOrdersByDate(date, address || 'office');
+    if (address === 'all') {
+      const labels = omskAddressLabels();
+      return res.json(orders.map(order => ({ ...order, addressLabel: labels[order.address] || order.address })));
+    }
     res.json(orders);
   } catch (error) {
     console.error('Error fetching Omsk orders:', error);
@@ -624,11 +630,7 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
     veganItemsAll.forEach(d => { priceMaps.vegan[d.id] = d.price; });
     otherItemsAll.forEach(d => { priceMaps.other[d.id] = d.price; });
 
-    const addressMap = {
-      ...Object.fromEntries(CITY_ADDRESSES.omsk.map(addr => [addr.id, addr.label])),
-      ...OMSK_OFFICE_ADDRESSES,
-      'coffee-shop': 'Кофейня',
-    };
+    const addressMap = omskAddressLabels();
 
     let orders;
     try {
@@ -890,31 +892,60 @@ app.get('/api/omsk/export/excel', requireOmskAdmin, (req, res) => {
   }
 });
 
-const omskCafes = CITY_ADDRESSES.omsk.filter(address => address.id !== 'office');
+const builtInCafes = CITY_ADDRESSES.omsk.filter(address => address.id !== 'office');
+function getOmskCafes() {
+  return [...builtInCafes, ...getCustomCafes()];
+}
+
+// Reports and order history also need the names of disabled locations.
+function omskAddressLabels() {
+  return {
+    ...Object.fromEntries(getOmskCafes().map(cafe => [cafe.id, cafe.label])),
+    ...OMSK_OFFICE_ADDRESSES,
+    'coffee-shop': 'Кофейня',
+  };
+}
+
 const cafeKey = id => `cafe_disabled:${id}`;
 const isCafeEnabled = id => getSetting(cafeKey(id)) !== '1';
 const unavailableAddress = { code: 'ADDRESS_DISABLED', error: 'Кофейня недоступна для заказа. Выберите другой адрес.' };
 
 function isOmskAddressAvailable(address) {
   return Object.hasOwn(OMSK_OFFICE_ADDRESSES, address)
-    || (omskCafes.some(cafe => cafe.id === address) && isCafeEnabled(address));
+    || (getOmskCafes().some(cafe => cafe.id === address) && isCafeEnabled(address));
 }
 
 app.get('/api/omsk/cafes', (req, res) => {
   if (!omskDbReady) return res.sendStatus(503);
   const disabled = getDisabledCafeKeys();
-  res.set('Cache-Control', 'no-store').json(omskCafes.filter(cafe => !disabled.has(cafeKey(cafe.id))));
+  res.set('Cache-Control', 'no-store').json(getOmskCafes().filter(cafe => !disabled.has(cafeKey(cafe.id))));
 });
 
 app.get('/api/omsk/admin/cafes', requireOmskAdmin, (req, res) => {
   if (!omskDbReady) return res.sendStatus(503);
   const disabled = getDisabledCafeKeys();
-  res.set('Cache-Control', 'no-store').json(omskCafes.map(cafe => ({ ...cafe, enabled: !disabled.has(cafeKey(cafe.id)) })));
+  res.set('Cache-Control', 'no-store').json(getOmskCafes().map(cafe => ({ ...cafe, enabled: !disabled.has(cafeKey(cafe.id)) })));
+});
+
+app.post('/api/omsk/admin/cafes', requireOmskAdmin, (req, res) => {
+  if (!omskDbReady) return res.sendStatus(503);
+  const input = req.body?.label;
+  const label = typeof input === 'string' ? input.normalize('NFC').trim().replace(/\s+/gu, ' ') : '';
+  if (!label || label.length > 100 || /[\p{Cc}\p{Cf}]/u.test(label)) {
+    return res.status(400).json({ error: 'Введите название кофейни длиной от 1 до 100 символов.' });
+  }
+  const normalized = label.toLowerCase();
+  const reserved = [...builtInCafes.map(cafe => cafe.label), ...Object.values(OMSK_OFFICE_ADDRESSES)];
+  const cafe = reserved.some(name => name.toLowerCase() === normalized) ? null : insertCafe(label, normalized);
+  if (!cafe) {
+    return res.status(409).json({ error: 'Такой адрес уже есть. Проверьте также скрытые кофейни.' });
+  }
+  res.status(201).json({ ...cafe, enabled: true });
 });
 
 app.patch('/api/omsk/admin/cafes/:id', requireOmskAdmin, (req, res) => {
   if (!omskDbReady) return res.sendStatus(503);
-  const cafe = omskCafes.find(item => item.id === req.params.id);
+  const cafe = getOmskCafes().find(item => item.id === req.params.id);
   if (!cafe) return res.status(404).json({ error: 'Кофейня не найдена.' });
   const enabled = req.body?.enabled;
   if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'Укажите доступность кофейни.' });
@@ -2774,9 +2805,9 @@ app.post('/api/orders', express.json(), (req, res) => {
 
   // A city cannot contain the filename separator or alias the dedicated SPB store.
   if (city != null && (!/^[a-z0-9]+$/.test(city) || city === 'spb')) return res.sendStatus(400);
-  if ((!city || city === 'omsk') && omskCafes.some(cafe => cafe.id === address)) {
+  if ((!city || city === 'omsk') && (address.startsWith('cafe_') || builtInCafes.some(cafe => cafe.id === address))) {
     if (!omskDbReady) return res.sendStatus(503);
-    if (!isCafeEnabled(address)) return res.status(409).json(unavailableAddress);
+    if (!isOmskAddressAvailable(address)) return res.status(409).json(unavailableAddress);
   }
 
   // Check if order date is disabled

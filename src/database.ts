@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
 import { validItems } from './server/orderValidation';
 import path from 'path';
 import fs from 'fs';
@@ -137,6 +138,12 @@ export function initOmskDatabase() {
         weekNumber INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         isActive INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS cafes (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        normalizedLabel TEXT NOT NULL UNIQUE
       );
 
       -- Order settings
@@ -856,6 +863,17 @@ export function updatePastries(items: any[]) {
 }
 
 // Settings operations
+export function getCustomCafes() {
+  return db.prepare('SELECT id, label FROM cafes ORDER BY rowid').all() as { id: string; label: string }[];
+}
+
+export function insertCafe(label: string, normalizedLabel: string) {
+  const id = 'cafe_' + randomUUID();
+  const result = db.prepare(`INSERT INTO cafes (id, label, normalizedLabel) VALUES (?, ?, ?)
+    ON CONFLICT(normalizedLabel) DO NOTHING`).run(id, label, normalizedLabel);
+  return result.changes ? { id, label } : null;
+}
+
 export function getDisabledCafeKeys() {
   const rows = db.prepare("SELECT key FROM settings WHERE key GLOB 'cafe_disabled:*' AND value = '1'").all() as { key: string }[];
   return new Set(rows.map(row => row.key));

@@ -1894,7 +1894,7 @@ const OmskAdmin: React.FC = () => {
                               }).join(', ')}
                             </div>
                             <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                              {order.address} • {order.orderDate}
+                              {order.addressLabel || order.address} • {order.orderDate}
                             </div>
                           </div>
                           <button

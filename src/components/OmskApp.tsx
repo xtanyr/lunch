@@ -402,6 +402,7 @@ setSelectedAggregateDate(nextDate);
             onSubmit={handleOrderSubmit}
             isSubmitting={isSubmittingOrder}
             selectedAddress={selectedAddress}
+            coffeeShop={cafes.find(cafe => cafe.id === selectedAddress)?.label}
             onAddressDisabled={addressDisabled}
             onNotification={(type, message) => showNotification(type, message)}
             onRandomComplete={(date) => {

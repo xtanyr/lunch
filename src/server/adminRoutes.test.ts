@@ -250,6 +250,65 @@ describe('admin route protection', () => {
     expect(logs).toHaveLength(3);
     for (const log of logs) expect(log.performedBy).toMatch(/127\.0\.0\.1|::1/);
   });
+  it('lets only Omsk admins create unique cafes and keeps their orders in reports after hiding', async () => {
+    const { baseUrl, dataDir } = await startServer();
+    const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');
+    const generic = await login(baseUrl, '/api/admin/verify', 'test-generic-code');
+    const api = baseUrl + '/api/omsk';
+    const create = (label: unknown, auth = cookie) => fetch(api + '/admin/cafes', {
+      method: 'POST', headers: { Cookie: auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label, id: 'office', enabled: false }),
+    });
+    expect((await create('Новая', '')).status).toBe(401);
+    expect((await create('Новая', generic)).status).toBe(401);
+    for (const invalid of ['   ', 'а'.repeat(101), 123, null]) {
+      expect((await create(invalid)).status).toBe(400);
+    }
+    expect((await create(' фЕстиваль ')).status).toBe(409);
+    expect((await create('ОФИС')).status).toBe(409);
+    const result = await create('  Улица   Ленина  ');
+    expect(result.status).toBe(201);
+    const { id, label, enabled } = await result.json();
+    expect({ id, label, enabled }).toEqual({ id: expect.stringMatching(/^cafe_/), label: 'Улица Ленина', enabled: true });
+    const db = new Database(path.join(dataDir, 'omsk.db'), { readonly: true });
+    try {
+      expect(db.prepare('SELECT label FROM cafes WHERE id = ?').get(id)).toEqual({ label });
+    } finally { db.close(); }
+    const list = () => fetch(api + '/cafes').then(r => r.json());
+    expect(await list()).toContainEqual({ id, label });
+    const orderDate = '2099-01-03';
+    const details = { employeeName: 'Test', department: label, address: id, orderDate };
+    const check = () => fetch(api + '/can-order?' + new URLSearchParams(details)).then(r => r.json());
+    expect(await check()).toEqual({ canOrder: true });
+    const post = (employeeName: string) => fetch(api + '/orders', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...details, employeeName, items: [{ dishId: 'vegan_burger', category: 'vegan' }] }),
+    });
+    const saved = await post('Test');
+    expect(saved.status).toBe(201);
+    const { totalPrice } = await saved.json();
+    expect(await check()).toEqual({ canOrder: false });
+    const toggle = (enabled: boolean) => fetch(api + '/admin/cafes/' + id, {
+      method: 'PATCH', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    expect((await toggle(false)).ok).toBe(true);
+    expect(await list()).not.toContainEqual({ id, label });
+    expect((await create('улица ЛЕНИНА')).status).toBe(409);
+    expect((await post('Test 2')).status).toBe(409);
+    const orders = await fetch(api + '/orders/' + orderDate + '?address=all').then(r => r.json());
+    expect(orders).toContainEqual(expect.objectContaining({ address: id, addressLabel: label }));
+    const exportFile = await fetch(api + '/export/excel?' + new URLSearchParams({
+      address: 'coffee-shop', startDate: orderDate, endDate: orderDate,
+    }), { headers: { Cookie: cookie } });
+    const book = XLSX.read(await exportFile.arrayBuffer());
+    const rows = (sheet: string) => XLSX.utils.sheet_to_json(book.Sheets[sheet], { header: 1 });
+    expect(rows('990103')).toContainEqual([label]);
+    expect(rows('Сводка')).toContainEqual([label, totalPrice, totalPrice]);
+    expect((await toggle(true)).ok).toBe(true);
+    expect(await list()).toContainEqual({ id, label });
+  });
+
   it('hides disabled cafes, blocks stale orders and allows restoring a cafe', async () => {
     const { baseUrl } = await startServer();
     const cookie = await login(baseUrl, '/api/omsk/admin/verify', 'test-omsk-code');

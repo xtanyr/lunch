@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useTheme } from '../theme/ThemeContext';
-import { CITY_ADDRESSES, FLOOR_10_DEPARTMENTS, FLOOR_14_DEPARTMENTS, FLOOR_5_DEPARTMENTS } from '../constants';
+import { FLOOR_10_DEPARTMENTS, FLOOR_14_DEPARTMENTS, FLOOR_5_DEPARTMENTS } from '../constants';
 import { SkeletonForm } from './ui/Skeleton';
 import { getLastOrder, setLastOrder } from '../utils/localStorage';
 import { buildRandomOrderItems } from '../utils/omskRandomOrder';
@@ -55,6 +55,7 @@ interface OmskOrderFormProps {
   onSubmit: () => void;
   isSubmitting: boolean;
   selectedAddress?: string;
+  coffeeShop?: string;
   onAddressDisabled?: (address: string) => void;
   onNotification?: (type: 'success' | 'error', message: string) => void;
   onRandomComplete?: (date: string) => void;
@@ -88,6 +89,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
   onSubmit,
   isSubmitting,
   selectedAddress = 'office',
+  coffeeShop = '',
   onAddressDisabled,
   onNotification,
   onRandomComplete,
@@ -111,11 +113,6 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     return FLOOR_10_DEPARTMENTS;
   };
 
-  // Get coffee shop name for the selected address
-  const coffeeShop = selectedAddress !== 'office'
-    ? CITY_ADDRESSES.omsk?.find(a => a.id === selectedAddress)?.label || ''
-    : '';
-
   // Auto-set department when coffee shop is selected
   useEffect(() => {
     if (selectedAddress !== 'office' && coffeeShop) {
@@ -126,7 +123,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         department: prev.address?.startsWith('office') ? prev.department : '',
       }));
     }
-  }, [selectedAddress, setCurrentOrder]);
+  }, [selectedAddress, coffeeShop, setCurrentOrder]);
 
   const isCoffeeShop = selectedAddress !== 'office';
 
@@ -378,7 +375,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     setCurrentOrder((prev: any) => ({
       ...prev,
       employeeName: savedOrder.employeeName || prev.employeeName,
-      department: savedOrder.department || prev.department,
+      department: coffeeShop || savedOrder.department || prev.department,
     }));
 
     if (savedOrder.items && savedOrder.items.length > 0) {

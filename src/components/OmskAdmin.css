@@ -53,6 +53,25 @@
 .oa-layout main input:not([type=checkbox]), .oa-layout main select, .oa-mobile { min-height: 44px; min-width: 0; max-width: 100%; border-radius: 9px; }
 .oa-layout main button.rounded { border-radius: 9px; min-height: 42px; }
 .oa-layout main .rounded-lg { border-radius: 14px; }
+.oa-cafe-heading, .oa-create-cafe > div, .oa-add-cafe {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+}
+.oa-cafe-heading { justify-content: space-between; }
+.oa-add-cafe {
+  border-radius: 9px; background: var(--accent); color: var(--surface);
+  min-height: 44px; padding: 10px 16px; font-size: 15px; font-weight: 500; gap: 6px;
+}
+.oa-add-cafe svg { width: 19px; height: 19px; }
+.oa-add-cafe:hover:not(:disabled) { filter: brightness(.92); }
+.oa-create-cafe { margin-bottom: 20px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.oa-create-cafe label { font-weight: 500; }
+.oa-create-cafe > div { margin-top: 6px; }
+.oa-create-cafe input { flex: 1 1 240px; padding: 8px 12px; background: var(--canvas); border: 1px solid var(--line); }
+.oa-create-cafe button { min-height: 44px; }
+.oa-create-cafe .oa-add-cafe:disabled { cursor: default; }
+.oa-create-cafe p { margin-top: 8px; font-size: 14px; color: var(--muted); }
+.oa-create-cafe [role=alert] { color: var(--accent); }
+.oa-cafe-notice:not(:empty) { margin-bottom: 16px; color: var(--on); }
 .oa-tools { justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .oa-sub, .oa-cafe span { color: var(--muted); font-weight: 400; }
 .oa-sub { margin: 8px 0 24px; font-size: 15px; }
@@ -81,6 +100,7 @@
 }
 @media (max-width: 740px) {
   .oa-cafes { grid-template-columns: 1fr; }
+  .oa-create-cafe input { flex-basis: 100%; }
   .oa-header .oa-wrap { min-height: 60px; gap: 12px; }
   .oa-header h1 { font-size: 17px; }
   .oa-header button { font-size: 14px; gap: 4px; }
