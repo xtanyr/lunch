@@ -3,7 +3,8 @@ import { clearOrderCancellationToken, getOrderCancellationToken, storeOrderCance
 
 const API_BASE = window.location.origin;
 
-function getCityParam(): string {
+function getCityParam(cityId?: string): string {
+  if (cityId) return `city=${encodeURIComponent(cityId)}`;
   try {
     const city = localStorage.getItem('city') || 'omsk';
     return `city=${encodeURIComponent(city)}`;
@@ -12,9 +13,9 @@ function getCityParam(): string {
   }
 }
 
-export const fetchOrdersFromAPI = async (date: string, address?: string): Promise<EmployeeOrder[]> => {
+export const fetchOrdersFromAPI = async (date: string, address?: string, city?: string): Promise<EmployeeOrder[]> => {
   try {
-    let url = `${API_BASE}/api/orders/${date}?${getCityParam()}`;
+    let url = `${API_BASE}/api/orders/${date}?${getCityParam(city)}`;
     if (address) url += `&address=${encodeURIComponent(address)}`;
     const res = await fetch(url);
     if (!res.ok) throw new Error('Failed to fetch orders');
@@ -30,7 +31,7 @@ export const fetchOrdersFromAPI = async (date: string, address?: string): Promis
 };
 
 export const submitOrderToAPI = async (
-  orderData: Omit<EmployeeOrder, 'id' | 'timestamp'> & { items: CurrentOrderItem[] }
+  orderData: Omit<EmployeeOrder, 'id' | 'timestamp'> & { items: CurrentOrderItem[] }, city: string
 ): Promise<EmployeeOrder> => {
   try {
     const res = await fetch(`${API_BASE}/api/orders`, {
@@ -42,7 +43,7 @@ export const submitOrderToAPI = async (
         orderDate: orderData.orderDate,
         items: orderData.items,
         address: orderData.address,
-        city: ((): string => { try { return localStorage.getItem('city') || 'omsk'; } catch { return 'omsk'; } })()
+        city
       }),
     });
     if (!res.ok) throw new Error('Failed to submit order');
@@ -59,8 +60,8 @@ export const submitOrderToAPI = async (
   }
 };
 
-export const deleteOrderFromAPI = async (id: string, address?: string): Promise<void> => {
-  let url = `${API_BASE}/api/orders/${id}?${getCityParam()}`;
+export const deleteOrderFromAPI = async (id: string, address?: string, city?: string): Promise<void> => {
+  let url = `${API_BASE}/api/orders/${id}?${getCityParam(city)}`;
   if (address) url += `&address=${encodeURIComponent(address)}`;
   const token = getOrderCancellationToken(id);
   const res = await fetch(url, {
@@ -72,7 +73,7 @@ export const deleteOrderFromAPI = async (id: string, address?: string): Promise<
   clearOrderCancellationToken(id);
 };
 
-export const fetchOrdersForDateRange = async (startDate: string, endDate: string, address?: string): Promise<{ [date: string]: EmployeeOrder[] }> => {
+export const fetchOrdersForDateRange = async (startDate: string, endDate: string, address?: string, city?: string): Promise<{ [date: string]: EmployeeOrder[] }> => {
   try {
     const result: { [date: string]: EmployeeOrder[] } = {};
     
@@ -86,7 +87,7 @@ export const fetchOrdersForDateRange = async (startDate: string, endDate: string
     
     const promises = dates.map(async (date) => {
       try {
-        const orders = await fetchOrdersFromAPI(date, address);
+        const orders = await fetchOrdersFromAPI(date, address, city);
         if (orders.length > 0) {
           result[date] = orders;
         }

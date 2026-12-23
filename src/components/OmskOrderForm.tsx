@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
+import DishNutrition from './DishNutrition';
+import OrderDates from './OrderDates';
+import OrderSelect from './OrderSelect';
 import { useTheme } from '../theme/ThemeContext';
 import { FLOOR_10_DEPARTMENTS, FLOOR_14_DEPARTMENTS, FLOOR_5_DEPARTMENTS } from '../constants';
 import { SkeletonForm } from './ui/Skeleton';
 import { getLastOrder, setLastOrder } from '../utils/localStorage';
 import { buildRandomOrderItems } from '../utils/omskRandomOrder';
 import { MAX_ORDER_PRICE, omskDishPrice, sumPrices } from '../utils/omskPricing';
-import { getDisabledRanges, getSelectedDateBlockInfo } from '../utils/orderDateBlock';
+import { getDisabledRanges, getOrderDateBlockInfo, getSelectedDateBlockInfo } from '../utils/orderDateBlock';
 
 // Types for the new Omsk ordering system
 interface DishItem {
@@ -152,10 +155,11 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
   const [savedOrder, setSavedOrder] = useState<any>(null);
 
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
-  const [dateInput, setDateInput] = useState<string>('');
 
+  const [sendingBatch, setSendingBatch] = useState(false);
   const [randomExpanded, setRandomExpanded] = useState(false);
   const [isGeneratingRandom, setIsGeneratingRandom] = useState(false);
+  const busy = isSubmitting || isGeneratingRandom || sendingBatch;
 
   useEffect(() => {
     const loadMenu = async () => {
@@ -178,6 +182,8 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setSavedOrder(null);
     const loadLastOrder = async () => {
       if (!currentOrder?.employeeName || !currentOrder?.department) {
         return;
@@ -185,7 +191,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
 
       try {
         const saved = await getLastOrder(currentOrder.employeeName, currentOrder.department);
-        if (saved && saved.items && saved.items.length > 0) {
+        if (active && saved && saved.items && saved.items.length > 0) {
           setSavedOrder(saved);
         }
       } catch (error) {
@@ -194,10 +200,12 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     };
 
     loadLastOrder();
+    return () => { active = false; };
   }, [currentOrder.employeeName, currentOrder.department]);
 
   // Check if user has already ordered on all selected dates
   useEffect(() => {
+    const controller = new AbortController();
     const checkIfUserOrdered = async () => {
       if (!currentOrder?.employeeName || !currentOrder?.department || !selectedAddress || selectedDates.length === 0) {
         setHasOrderedToday(false);
@@ -213,20 +221,21 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
               orderDate: date,
               address: selectedAddress,
             });
-            const response = await fetch(`/api/omsk/can-order?${params}`);
+            const response = await fetch(`/api/omsk/can-order?${params}`, { signal: controller.signal });
             const data = await response.json();
-            if (data.code === 'ADDRESS_DISABLED') onAddressDisabled?.(selectedAddress);
+            if (!controller.signal.aborted && data.code === 'ADDRESS_DISABLED') onAddressDisabled?.(selectedAddress);
             return data.canOrder === true;
           })
         );
         // Block only when every selected date already has an order
-        setHasOrderedToday(results.every((canOrder) => !canOrder));
+        if (!controller.signal.aborted) setHasOrderedToday(results.every((canOrder) => !canOrder));
       } catch (error) {
-        console.error('Error checking if user ordered:', error);
+        if (!controller.signal.aborted) console.error('Error checking if user ordered:', error);
       }
     };
 
     checkIfUserOrdered();
+    return () => controller.abort();
   }, [currentOrder.employeeName, currentOrder.department, selectedDates, selectedAddress, onAddressDisabled]);
 
   // Match server: block when all selected dates fall in disabled ranges (see POST /api/omsk/orders)
@@ -267,18 +276,15 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
           return (
           <button
             key={sauce.id}
+            aria-pressed={isSelected}
             onClick={() => {
               if (!wouldExceed || isSelected) {
                 setSelectedSauceId(isSelected ? '' : sauce.id);
               }
             }}
             disabled={wouldExceed && !isSelected}
-            className={`p-3 rounded-lg border-2 text-left transition-all ${
-              isSelected ? 'border-current' : ''
-            } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+            className="p-3 text-left transition-colors disabled:cursor-not-allowed"
             style={{
-              borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-              backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
               color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
             }}
           >
@@ -296,15 +302,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 {sauce.composition}
               </div>
             )}
-            {(sauce.protein || sauce.carbs || sauce.fats || sauce.grams || sauce.calories) && (
-              <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                {sauce.protein && <span>Б: {sauce.protein}г </span>}
-                {sauce.carbs && <span>У: {sauce.carbs}г </span>}
-                {sauce.fats && <span>Ж: {sauce.fats}г</span>}
-                {(sauce.protein || sauce.carbs || sauce.fats) && (sauce.grams || sauce.calories) && <span> | </span>}
-                {sauce.grams && `${sauce.grams}г`}{sauce.grams && sauce.calories && ' / '}{sauce.calories && `${sauce.calories}ккал`}
-              </div>
-            )}
+            <DishNutrition value={sauce} />
           </button>
         );
         })}
@@ -559,7 +557,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
       }
 
       if (successCount > 0) {
-        onNotification?.('success', `Создано ${successCount} случайных заказов${skipCount > 0 ? ` (пропущено ${skipCount})` : ''}`);
+        onNotification?.('success', `Случайных заказов создано: ${successCount}${skipCount > 0 ? ` (пропущено ${skipCount})` : ''}`);
         onRandomComplete?.(lastOrderedDate);
       } else if (skipCount > 0) {
         onNotification?.('error', `Не удалось создать заказы (пропущено ${skipCount} дат)`);
@@ -701,7 +699,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     }
 
     if (selectedDates.length === 0) {
-      alert('Добавьте хотя бы одну дату');
+      alert('Выберите дату заказа');
       return;
     }
 
@@ -720,12 +718,11 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
       });
       resetSelections();
       onSubmit();
-      // Auto-select the next day so the user can re-order without clicking "Добавить"
+      // Keep the next day ready only when it accepts orders.
       const baseDate = new Date(`${date}T00:00:00`);
       baseDate.setDate(baseDate.getDate() + 1);
       const nextDay = `${baseDate.getFullYear()}-${String(baseDate.getMonth() + 1).padStart(2, '0')}-${String(baseDate.getDate()).padStart(2, '0')}`;
-      setDateInput('');
-      setSelectedDates([nextDay]);
+      setSelectedDates(getOrderDateBlockInfo(nextDay, disabledDates).blocked ? [] : [nextDay]);
       return;
     }
 
@@ -737,39 +734,44 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
     let successCount = 0;
     let skipCount = 0;
 
-    for (const date of datesToSubmit) {
-      try {
-        const canOrderRes = await fetch(
-          `/api/omsk/can-order?employeeName=${encodeURIComponent(currentOrder.employeeName)}&department=${encodeURIComponent(currentOrder.department)}&orderDate=${date}&address=${encodeURIComponent(selectedAddress)}`
-        );
-        const canOrderData = await canOrderRes.json();
-        if (canOrderData.code === 'ADDRESS_DISABLED') {
-          onAddressDisabled?.(selectedAddress);
-          return;
-        }
-        if (!canOrderData.canOrder) {
-          skipCount++;
-          continue;
-        }
+    setSendingBatch(true);
+    try {
+      for (const date of datesToSubmit) {
+        try {
+          const canOrderRes = await fetch(
+            `/api/omsk/can-order?employeeName=${encodeURIComponent(currentOrder.employeeName)}&department=${encodeURIComponent(currentOrder.department)}&orderDate=${date}&address=${encodeURIComponent(selectedAddress)}`
+          );
+          const canOrderData = await canOrderRes.json();
+          if (canOrderData.code === 'ADDRESS_DISABLED') {
+            onAddressDisabled?.(selectedAddress);
+            return;
+          }
+          if (!canOrderData.canOrder) {
+            skipCount++;
+            continue;
+          }
 
-        const order = {
-          employeeName: currentOrder.employeeName,
-          department: currentOrder.department,
-          orderDate: date,
-          items,
-          address,
-        };
+          const order = {
+            employeeName: currentOrder.employeeName,
+            department: currentOrder.department,
+            orderDate: date,
+            items,
+            address,
+          };
 
-        const created = await onSubmitDirect(order);
-        successCount++;
-        onOrderCreated?.(created);
-      } catch (e) {
-        console.error(`Failed to submit order for ${date}:`, e);
+          const created = await onSubmitDirect(order);
+          successCount++;
+          onOrderCreated?.(created);
+        } catch (e) {
+          console.error(`Failed to submit order for ${date}:`, e);
+        }
       }
+    } finally {
+      setSendingBatch(false);
     }
 
     if (successCount > 0) {
-      onNotification?.('success', `Заказ создан на ${successCount} дней${skipCount > 0 ? ` (пропущено ${skipCount})` : ''}`);
+      onNotification?.('success', `Заказов создано: ${successCount}${skipCount > 0 ? ` (пропущено ${skipCount})` : ''}`);
       setCurrentOrder({
         ...currentOrder,
         items: [],
@@ -799,13 +801,10 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Employee Info */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className={'order-fields' + (isCoffeeShop ? ' is-cafe' : '')}>
         <div>
-          <label className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
-            Имя сотрудника *
-          </label>
-          <input
+          <label htmlFor="order-name">Имя сотрудника</label>
+          <input id="order-name" placeholder="Имя и фамилия" autoComplete="name"
             type="text"
             value={currentOrder.employeeName}
             onChange={(e) => setCurrentOrder({ ...currentOrder, employeeName: e.target.value })}
@@ -818,142 +817,38 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
             required
           />
         </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
-            Отдел *
-          </label>
-          {isCoffeeShop ? (
-            <input
-              type="text"
-              value={coffeeShop}
-              readOnly
-              className="w-full px-4 py-2 rounded-lg border"
-              style={{
-                borderColor: palette.colors.border,
-                backgroundColor: palette.colors.cardBg,
-                color: palette.colors.text,
-                opacity: 0.8
-              }}
-            />
-          ) : (
-            <>
-              <select
-                value={selectedFloor}
-                onChange={(e) => {
-                  setSelectedFloor(e.target.value);
-                  setCurrentOrder((prev: any) => ({ ...prev, department: '' }));
-                }}
-                className="w-full px-4 py-2 rounded-lg border mb-2"
-                style={{
-                  borderColor: !selectedFloor ? '#ef4444' : palette.colors.border,
-                  backgroundColor: palette.colors.cardBg,
-                  color: palette.colors.text
-                }}
-                required
-              >
-                <option value="" disabled>Выберите этаж...</option>
-                <option value="10">10 этаж</option>
-                <option value="14">14 этаж</option>
-                <option value="5">5 этаж</option>
-              </select>
-              <select
-                value={currentOrder.department}
-                onChange={(e) => setCurrentOrder({ ...currentOrder, department: e.target.value })}
-                className="w-full px-4 py-2 rounded-lg border"
-                style={{
-                  borderColor: palette.colors.border,
-                  backgroundColor: palette.colors.cardBg,
-                  color: palette.colors.text
-                }}
-                required
-              >
-                <option value="">Выберите отдел</option>
-                {getFloorDepartments().map(dept => (
-                  <option key={dept} value={dept}>{dept}</option>
-                ))}
-              </select>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Dates */}
-      <div>
-        <label className="block text-sm font-medium mb-1" style={{ color: palette.colors.text }}>
-          Даты *
-        </label>
-        <div className="flex gap-2">
-          <input
-            type="date"
-            value={dateInput}
-            onChange={(e) => setDateInput(e.target.value)}
-            className="flex-1 px-4 py-2 rounded-lg border"
-            style={{
-              borderColor: palette.colors.border,
-              backgroundColor: palette.colors.cardBg,
-              color: palette.colors.text
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => {
-              if (!dateInput) return;
-              if (selectedDates.includes(dateInput)) {
-                setSelectedDates(prev => prev.filter(d => d !== dateInput));
-              } else {
-                setSelectedDates(prev => [...prev, dateInput].sort());
-              }
-              setDateInput('');
-            }}
-            className="px-4 py-2 rounded-lg font-semibold text-white transition-all"
-            style={{ backgroundColor: palette.colors.primary }}
-          >
-            {selectedDates.includes(dateInput) ? 'Убрать' : 'Добавить'}
-          </button>
-        </div>
-        {selectedDates.length > 0 && (
-          <div className="flex flex-wrap gap-2 mt-3">
-            {selectedDates.map(date => (
-              <span
-                key={date}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium"
-                style={{
-                  backgroundColor: palette.colors.primary + '20',
-                  color: palette.colors.primary,
-                  border: `1px solid ${palette.colors.primary}`
-                }}
-              >
-                {date}
-                <button
-                  type="button"
-                  onClick={() => setSelectedDates(prev => prev.filter(d => d !== date))}
-                  className="ml-1 hover:opacity-70"
-                >
-                  ✕
-                </button>
-              </span>
-            ))}
+        {!isCoffeeShop && <>
+          <div>
+            <span>Этаж</span>
+            <OrderSelect label="Этаж" value={selectedFloor} placeholder="Этаж"
+              options={['5', '10', '14'].map(id => ({ id, label: id + ' этаж' }))}
+              onChange={floor => {
+                if (floor === selectedFloor) return;
+                setSelectedFloor(floor);
+                setCurrentOrder((prev: any) => ({ ...prev, department: '' }));
+              }} />
           </div>
-        )}
-        {selectedDates.length === 0 && (
-          <div className="text-xs mt-1 opacity-60" style={{ color: palette.colors.textSecondary }}>
-            Добавьте хотя бы одну дату
+          <div className="order-dept">
+            <span>Отдел</span>
+            <OrderSelect label="Отдел" value={selectedFloor ? currentOrder.department : ''} placeholder="Отдел"
+              disabled={!selectedFloor} searchable={getFloorDepartments().length > 6}
+              options={getFloorDepartments().map(label => ({ id: label, label }))}
+              onChange={department => setCurrentOrder({ ...currentOrder, department })} />
           </div>
-        )}
+        </>}
+        <OrderDates dates={selectedDates} onChange={setSelectedDates} disabledDates={disabledDates}
+          disabled={busy} />
       </div>
 
       {/* Dish Selection */}
-      <div className="space-y-4">
+      <div className="order-menu space-y-4">
         {/* Random Order */}
-        <div className="rounded-lg border-2 overflow-hidden" style={{ borderColor: palette.colors.border }}>
+        <div>
           <button
             type="button"
             onClick={() => setRandomExpanded(!randomExpanded)}
-            className="w-full flex items-center justify-between p-4 font-semibold transition-all"
-            style={{
-              backgroundColor: palette.colors.cardBg,
-              color: palette.colors.primary
-            }}
+            className="flex items-center font-semibold"
+            aria-expanded={randomExpanded}
           >
             <span>Случайный заказ на период</span>
             <svg
@@ -967,6 +862,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
           </button>
 
           <div
+            inert={!randomExpanded}
             className="transition-all duration-300 ease-in-out"
             style={{
               maxHeight: randomExpanded ? '600px' : '0',
@@ -974,7 +870,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
               overflow: 'hidden'
             }}
           >
-            <div className="p-4 space-y-4" style={{ backgroundColor: palette.colors.cardBg }}>
+            <div className="py-2 space-y-4">
               <div className="text-sm" style={{ color: palette.colors.textSecondary }}>
                 {selectedDates.length > 0
                   ? `Выбрано дат: ${selectedDates.length}. Будет создан максимально возможный заказ на каждую из них.`
@@ -982,7 +878,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
               </div>
               <button
                 onClick={handleRandomOrder}
-                disabled={isGeneratingRandom || selectedDates.length === 0 || !currentOrder.employeeName || !currentOrder.department}
+                disabled={busy || selectedDates.length === 0 || !currentOrder.employeeName || !currentOrder.department}
                 className="w-full py-3 rounded-lg font-semibold text-white transition-all disabled:opacity-50"
                 style={{
                   backgroundColor:
@@ -1010,6 +906,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 return (
                 <button
                   key={dish.id}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     if (!wouldExceed || isSelected) {
                       setSelectedSoup(isSelected ? null : dish);
@@ -1017,12 +914,8 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                     }
                   }}
                   disabled={wouldExceed && !isSelected}
-                  className={`p-3 rounded-lg border-2 text-left transition-all ${
-                    isSelected ? 'border-current' : ''
-                  } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  className={`p-3 text-left transition-colors ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
                   style={{
-                    borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-                    backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
                     color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
                   }}
                 >
@@ -1040,15 +933,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                       {dish.composition}
                     </div>
                   )}
-                  {(dish.protein || dish.carbs || dish.fats || dish.grams || dish.calories) && (
-                    <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                      {dish.protein && <span>Б: {dish.protein}г </span>}
-                      {dish.carbs && <span>У: {dish.carbs}г </span>}
-                      {dish.fats && <span>Ж: {dish.fats}г</span>}
-                      {dish.grams && <span> | {dish.grams}г</span>}
-                      {dish.calories && <span> | {dish.calories}ккал</span>}
-                    </div>
-                  )}
+                  <DishNutrition value={dish} />
                 </button>
               );
               })}
@@ -1060,23 +945,10 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 <label className="text-sm font-medium" style={{ color: palette.colors.text }}>
                   Выберите выпечку (бесплатно):
                 </label>
-                <select
-                  value={selectedPastry}
-                  onChange={(e) => setSelectedPastry(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 rounded-lg border"
-                  style={{
-                    borderColor: palette.colors.border,
-                    backgroundColor: palette.colors.cardBg,
-                    color: palette.colors.text
-                  }}
-                >
-                  <option value="">— Не нужно —</option>
-                  {pastries.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} {p.isVegan ? '🌱' : p.isVegetarian ? '🥬' : ''}
-                    </option>
-                  ))}
-                </select>
+                <OrderSelect label="Выпечка" value={selectedPastry} onChange={setSelectedPastry}
+                  placeholder="Без выпечки" options={[{ id: '', label: 'Без выпечки' }, ...pastries.map(p => ({
+                    id: p.id, label: p.name + (p.isVegan ? ' 🌱' : p.isVegetarian ? ' 🥬' : '')
+                  }))]} />
               </div>
             )}
           </div>
@@ -1095,6 +967,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 return (
                 <button
                   key={dish.id}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     if (!wouldExceed || isSelected) {
                       setSelectedSoup(isSelected ? null : dish);
@@ -1102,12 +975,8 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                     }
                   }}
                   disabled={wouldExceed && !isSelected}
-                  className={`p-3 rounded-lg border-2 text-left transition-all ${
-                    isSelected ? 'border-current' : ''
-                  } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  className={`p-3 text-left transition-colors ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
                   style={{
-                    borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-                    backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
                     color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
                   }}
                 >
@@ -1125,15 +994,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                       {dish.composition}
                     </div>
                   )}
-                  {(dish.protein || dish.carbs || dish.fats || dish.grams || dish.calories) && (
-                    <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                      {dish.protein && <span>Б: {dish.protein}г </span>}
-                      {dish.carbs && <span>У: {dish.carbs}г </span>}
-                      {dish.fats && <span>Ж: {dish.fats}г</span>}
-                      {dish.grams && <span> | {dish.grams}г</span>}
-                      {dish.calories && <span> | {dish.calories}ккал</span>}
-                    </div>
-                  )}
+                  <DishNutrition value={dish} />
                 </button>
               );
               })}
@@ -1154,6 +1015,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 return (
                 <button
                   key={dish.id}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     if (!wouldExceed || isSelected) {
                       setSelectedHotDish(isSelected ? null : dish);
@@ -1162,12 +1024,8 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                     }
                   }}
                   disabled={wouldExceed && !isSelected}
-                  className={`p-3 rounded-lg border-2 text-left transition-all ${
-                    isSelected ? 'border-current' : ''
-                  } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  className={`p-3 text-left transition-colors ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
                   style={{
-                    borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-                    backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
                     color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
                   }}
                 >
@@ -1188,15 +1046,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                       {dish.composition}
                     </div>
                   )}
-                  {(dish.protein || dish.carbs || dish.fats || dish.grams || dish.calories) && (
-                    <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                      {dish.protein && <span>Б: {dish.protein}г </span>}
-                      {dish.carbs && <span>У: {dish.carbs}г </span>}
-                      {dish.fats && <span>Ж: {dish.fats}г</span>}
-                      {dish.grams && <span> | {dish.grams}г</span>}
-                      {dish.calories && <span> | {dish.calories}ккал</span>}
-                    </div>
-                  )}
+                  <DishNutrition value={dish} />
                 </button>
               );
               })}
@@ -1215,18 +1065,15 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                     return (
                     <button
                       key={garnish.id}
+                      aria-pressed={isSelected}
                       onClick={() => {
                         if (!wouldExceed || isSelected) {
                           setSelectedGarnish(isSelected ? '' : garnish.id);
                         }
                       }}
                       disabled={wouldExceed && !isSelected}
-                      className={`p-3 rounded-lg border-2 text-left transition-all ${
-                        isSelected ? 'border-current' : ''
-                      } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+                      className={`p-3 text-left transition-colors ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
                       style={{
-                        borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-                        backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
                         color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
                       }}
                     >
@@ -1244,15 +1091,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                           {garnish.composition}
                         </div>
                       )}
-                      {(garnish.protein || garnish.carbs || garnish.fats || garnish.grams || garnish.calories) && (
-                        <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                          {garnish.protein && <span>Б: {garnish.protein}г </span>}
-                          {garnish.carbs && <span>У: {garnish.carbs}г </span>}
-                          {garnish.fats && <span>Ж: {garnish.fats}г</span>}
-                          {(garnish.protein || garnish.carbs || garnish.fats) && (garnish.grams || garnish.calories) && <span> | </span>}
-                          {garnish.grams && `${garnish.grams}г`}{garnish.grams && garnish.calories && ' / '}{garnish.calories && `${garnish.calories}ккал`}
-                        </div>
-                      )}
+                      <DishNutrition value={garnish} />
                     </button>
                   );
                   })}
@@ -1285,18 +1124,15 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 return (
                 <button
                   key={dish.id}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     if (!wouldExceed || isSelected) {
                       setSelectedSalad(isSelected ? null : dish);
                     }
                   }}
                   disabled={wouldExceed && !isSelected}
-                  className={`p-3 rounded-lg border-2 text-left transition-all ${
-                    isSelected ? 'border-current' : ''
-                  } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  className={`p-3 text-left transition-colors ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
                   style={{
-                    borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-                    backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
                     color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
                   }}
                 >
@@ -1314,15 +1150,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                       {dish.composition}
                     </div>
                   )}
-                  {(dish.protein || dish.carbs || dish.fats || dish.grams || dish.calories) && (
-                    <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                      {dish.protein && <span>Б: {dish.protein}г </span>}
-                      {dish.carbs && <span>У: {dish.carbs}г </span>}
-                      {dish.fats && <span>Ж: {dish.fats}г</span>}
-                      {dish.grams && <span> | {dish.grams}г</span>}
-                      {dish.calories && <span> | {dish.calories}ккал</span>}
-                    </div>
-                  )}
+                  <DishNutrition value={dish} />
                 </button>
               );
               })}
@@ -1343,6 +1171,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 return (
                 <button
                   key={dish.id}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     if (!wouldExceed || isSelected) {
                       setSelectedVegan(isSelected ? null : dish);
@@ -1350,12 +1179,8 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                     }
                   }}
                   disabled={wouldExceed && !isSelected}
-                  className={`p-3 rounded-lg border-2 text-left transition-all ${
-                    isSelected ? 'border-current' : ''
-                  } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  className={`p-3 text-left transition-colors ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
                   style={{
-                    borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-                    backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
                     color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
                   }}
                 >
@@ -1373,15 +1198,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                       {dish.composition}
                     </div>
                   )}
-                  {(dish.protein || dish.carbs || dish.fats || dish.grams || dish.calories) && (
-                    <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                      {dish.protein && <span>Б: {dish.protein}г </span>}
-                      {dish.carbs && <span>У: {dish.carbs}г </span>}
-                      {dish.fats && <span>Ж: {dish.fats}г</span>}
-                      {dish.grams && <span> | {dish.grams}г</span>}
-                      {dish.calories && <span> | {dish.calories}ккал</span>}
-                    </div>
-                  )}
+                  <DishNutrition value={dish} />
                 </button>
               );
               })}
@@ -1403,6 +1220,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                 return (
                 <button
                   key={dish.id}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     if (!wouldExceed || isSelected) {
                       setSelectedOther(isSelected ? null : dish);
@@ -1410,12 +1228,8 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                     }
                   }}
                   disabled={wouldExceed && !isSelected}
-                  className={`p-3 rounded-lg border-2 text-left transition-all ${
-                    isSelected ? 'border-current' : ''
-                  } ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  className={`p-3 text-left transition-colors ${wouldExceed && !isSelected ? 'opacity-40 cursor-not-allowed' : ''}`}
                   style={{
-                    borderColor: isSelected ? palette.colors.primary : palette.colors.border,
-                    backgroundColor: isSelected ? palette.colors.primary + '20' : palette.colors.cardBg,
                     color: wouldExceed && !isSelected ? palette.colors.textSecondary : palette.colors.text
                   }}
                 >
@@ -1433,15 +1247,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
                       {dish.composition}
                     </div>
                   )}
-                  {(dish.protein || dish.carbs || dish.fats || dish.grams || dish.calories) && (
-                    <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                      {dish.protein && <span>Б: {dish.protein}г </span>}
-                      {dish.carbs && <span>У: {dish.carbs}г </span>}
-                      {dish.fats && <span>Ж: {dish.fats}г</span>}
-                      {dish.grams && <span> | {dish.grams}г</span>}
-                      {dish.calories && <span> | {dish.calories}ккал</span>}
-                    </div>
-                  )}
+                  <DishNutrition value={dish} />
                 </button>
               );
               })}
@@ -1455,8 +1261,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         <div
           className="p-4 rounded-lg"
           style={{
-            backgroundColor: palette.colors.cardBg,
-            border: `2px solid ${palette.colors.border}`
+            backgroundColor: palette.colors.cardBg
           }}
         >
           <div className="font-semibold mb-2" style={{ color: palette.colors.text }}>Ваш заказ:</div>
@@ -1507,13 +1312,13 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
       {/* Submit Button */}
       <button
         onClick={handleSubmit}
-        disabled={!canSubmit || isSubmitting || !!validationError || isOrderingDisabled || hasOrderedToday}
+        disabled={!canSubmit || busy || !!validationError || isOrderingDisabled || hasOrderedToday}
         className="w-full py-3 rounded-lg font-semibold text-white transition-all disabled:opacity-50"
         style={{
           backgroundColor: canSubmit && !validationError && !isOrderingDisabled && !hasOrderedToday ? palette.colors.primary : palette.colors.border
         }}
       >
-        {hasOrderedToday ? 'Уже заказано' : isOrderingDisabled ? 'Заказы заблокированы' : isSubmitting ? 'Отправка...' : 'Оформить заказ'}
+        {hasOrderedToday ? 'Уже заказано' : isOrderingDisabled ? 'Заказы заблокированы' : busy ? 'Отправка...' : 'Оформить заказ'}
       </button>
     </div>
   </div>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmployeeOrder, Dish } from '../types';
 import { CITY_ADDRESSES } from '../constants';
+import OrderSelect from './OrderSelect';
 import SpbOrderForm from './SpbOrderForm';
 import Header from './Header';
 import Footer from './Footer';
@@ -113,15 +114,6 @@ const SpbApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const saved = safeGetItem<string>('selectedDepartment', '');
-    if (saved) setSelectedDepartment(saved);
-  }, []);
-
-  useEffect(() => {
-    safeSetItem('selectedDepartment', selectedDepartment);
-  }, [selectedDepartment]);
-
-  useEffect(() => {
     if (addressLoaded && selectedAddress !== 'office') safeSetItem('selectedAddress', selectedAddress);
   }, [selectedAddress, addressLoaded]);
 
@@ -173,24 +165,25 @@ const SpbApp: React.FC = () => {
     return () => { active = false; };
   }, [selectedAggregateDate]);
 
-  const loadOrders = useCallback(async (date: string, address: string) => {
+  useEffect(() => {
+    let active = true;
+    setAllOrders([]);
     setIsLoadingOrders(true);
     setFetchError(null);
-    try {
-      const orders = await fetchSpbOrdersFromAPI(date, address);
-      setAllOrders(orders);
-    } catch (error) {
-      console.error("Failed to fetch orders:", error);
-      setFetchError("Не удалось загрузить заказы.");
-      showNotification('error', "Ошибка загрузки заказов.");
-    } finally {
-      setIsLoadingOrders(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadOrders(selectedAggregateDate, selectedAddress);
-  }, [selectedAggregateDate, selectedAddress, loadOrders]);
+    fetchSpbOrdersFromAPI(selectedAggregateDate, selectedAddress)
+      .then(orders => {
+        if (active) setAllOrders(orders);
+      })
+      .catch(error => {
+        if (!active) return;
+        console.error("Failed to fetch orders:", error);
+        setFetchError("Не удалось загрузить заказы. Попробуйте обновить страницу.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingOrders(false);
+      });
+    return () => { active = false; };
+  }, [selectedAggregateDate, selectedAddress]);
 
   const loadSides = useCallback(async () => {
     try {
@@ -309,14 +302,14 @@ const SpbApp: React.FC = () => {
 
   return (
     <div 
-      className="min-h-screen flex flex-col"
+      className="ordering spb-order min-h-screen flex flex-col" data-theme={palette.id}
       style={{ backgroundColor: palette.colors.background, color: palette.colors.text }}
     >
       <Header>
         <div className="flex items-center gap-4">
           <button
             onClick={() => navigate('/')}
-            className="text-sm hover:underline"
+            className="order-home text-sm hover:underline"
             style={{ color: palette.colors.textSecondary }}
           >
             ← На главную
@@ -325,42 +318,11 @@ const SpbApp: React.FC = () => {
         </div>
       </Header>
 
-      {/* Address Selection - Coffee Shops Only */}
-      <div className="flex justify-center gap-3 mt-4 mb-6 flex-col sm:flex-row items-stretch sm:items-center w-full sm:w-auto">
-        <div className="relative group w-full sm:w-auto">
-          <button 
-            className={`px-6 py-3 rounded-lg font-semibold border-2 transition-all duration-150 flex items-center justify-between sm:justify-center gap-2 w-full`}
-            style={{ 
-              backgroundColor: palette.colors.primary,
-              borderColor: palette.colors.border,
-              color: 'white'
-            }}
-          >
-            {(CITY_ADDRESSES.spb || []).find(a => a.id === selectedAddress)?.label}
-            <svg className={`w-4 h-4`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-          <div className="absolute right-0 sm:left-0 sm:right-auto mt-1 w-full sm:w-56 rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10" style={{ backgroundColor: palette.colors.cardBg }}>
-            <div className="py-1 max-h-48 overflow-y-auto">
-              {(CITY_ADDRESSES.spb || []).map(addr => (
-                <button
-                  key={addr.id}
-                  className={`block w-full text-left px-4 py-2 text-sm ${
-                    selectedAddress === addr.id ? 'opacity-80' : 'hover:opacity-80'
-                  }`}
-                  style={{ 
-                    color: selectedAddress === addr.id ? palette.colors.primary : palette.colors.text,
-                    backgroundColor: selectedAddress === addr.id ? palette.colors.primary + '20' : 'transparent'
-                  }}
-                  onClick={() => setSelectedAddress(addr.id)}
-                >
-                  {addr.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+      <div className="order-location">
+        <h2>Санкт-Петербург</h2>
+        <OrderSelect label="Кофейня" value={selectedAddress} placeholder="Выберите кофейню"
+          options={CITY_ADDRESSES.spb} onChange={id => { setSelectedDepartment('all'); setSelectedAddress(id); }} />
+        <a className="order-jump" href="#orders">Заказы ↓</a>
       </div>
 
       {/* Notification */}
@@ -380,14 +342,6 @@ const SpbApp: React.FC = () => {
       <main className={`flex-grow container mx-auto p-4 md:p-8 space-y-8 ${fetchError ? 'mt-2' : 'mt-1'}`}>
         {/* Order Form */}
         <section>
-          <h2 className="text-2xl font-bold mb-4" style={{ color: palette.colors.text }}>
-            Новый заказ
-            {currentPeriod && (
-              <span className="text-base font-normal ml-2" style={{ color: palette.colors.textSecondary }}>
-                {currentPeriod.name}
-              </span>
-            )}
-          </h2>
           <SpbOrderForm
             currentOrder={currentEmployeeOrder}
             setCurrentOrder={setCurrentEmployeeOrder}
@@ -407,7 +361,7 @@ const SpbApp: React.FC = () => {
         </section>
 
         {/* Orders List */}
-        <section className="flex-1 overflow-visible" style={{ minHeight: '400px' }}>
+        <section id="orders" className="flex-1 overflow-visible" style={{ minHeight: '400px' }}>
           <div className="flex flex-col sm:flex-row justify-between items-start gap-3 sm:gap-4">
             <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 w-full sm:w-auto">
               <h2 className="text-2xl font-bold" style={{ color: palette.colors.text }}>Заказы</h2>
@@ -432,7 +386,8 @@ const SpbApp: React.FC = () => {
             <input
               type="date"
               value={selectedAggregateDate}
-              onChange={(e) => setSelectedAggregateDate(e.target.value)}
+              aria-label="Дата заказов"
+              onChange={(e) => { setSelectedDepartment('all'); setSelectedAggregateDate(e.target.value); }}
               max={maxDate}
               className="px-4 py-2 rounded-lg border w-full sm:w-auto min-h-[44px]"
               style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
@@ -458,11 +413,7 @@ const SpbApp: React.FC = () => {
               {ordersForSelectedDate.map((order: EmployeeOrder) => (
                 <div
                   key={order.id}
-                  className="p-4 rounded-lg border flex justify-between items-center"
-                  style={{ 
-                    backgroundColor: palette.colors.cardBg,
-                    borderColor: palette.colors.border
-                  }}
+                  className="order-row justify-between"
                 >
                   <div>
                     <div className="font-semibold" style={{ color: palette.colors.text }}>{order.employeeName}</div>

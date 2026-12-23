@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState, useEffect, useCallback } from 'react';
-import { Routes, Route, useNavigate } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, useNavigate } from 'react-router-dom';
 import { EmployeeOrder, CurrentOrderItem, AggregatedOrderItem, Dish } from './types';
-import { MENU_ITEMS, SIDE_DISHES, DEPARTMENTS, CITY_ADDRESSES, CITIES } from './constants';
+import { MENU_ITEMS, SIDE_DISHES, CITY_ADDRESSES, CITIES } from './constants';
 import OrderForm from './components/OrderForm';
 import IndividualOrdersList from './components/IndividualOrdersList';
 import AggregatedOrderSummary from './components/AggregatedOrderSummary';
@@ -9,7 +9,9 @@ import Header from './components/Header';
 import Footer from './components/Footer';
 import { fetchOrdersFromAPI, submitOrderToAPI, deleteOrderFromAPI, fetchMenuItems, fetchSideDishes, fetchMenuConfig } from './api';
 import ConfirmModal from './components/ui/ConfirmModal';
-import Select from './components/ui/Select';
+import ThemeSelector from './components/ThemeSelector';
+import OrderSelect from './components/OrderSelect';
+import './components/Ordering.css';
 import Input from './components/ui/Input';
 import { ThemeProvider, useTheme } from './theme/ThemeContext';
 import { clearLegacyAdminCodes, verifyAdminSession } from './utils/adminSession';
@@ -131,7 +133,7 @@ const normalizeAddress = (address: string): string => {
 const App: React.FC = () => {
   useEffect(() => clearLegacyAdminCodes(), []);
 
-  // Preserve the previous Omsk selection before the shared city form resets its address.
+  // Migrate the Omsk address saved by the old shared city selector.
   useEffect(() => {
     try {
       if (localStorage.getItem('omsk_selectedAddress') !== null) return;
@@ -146,6 +148,77 @@ const App: React.FC = () => {
     }
   }, []);
 
+  return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Загрузка…</div>}>
+    <Routes>
+      <Route path="/" element={
+        <ThemeProvider>
+          <CitySelector />
+        </ThemeProvider>
+      } />
+      <Route path="/omsk/admin" element={
+        <ThemeProvider key="omsk" omsk>
+          <RequireOmskAdmin>
+            <OmskAdmin />
+          </RequireOmskAdmin>
+        </ThemeProvider>
+      } />
+      <Route path="/omsk/admin/login" element={
+        <ThemeProvider key="omsk" omsk>
+          <OmskAdminLogin />
+        </ThemeProvider>
+      } />
+       <Route path="/omsk/*" element={
+         <ThemeProvider key="omsk" omsk>
+           <OmskApp />
+         </ThemeProvider>
+       } />
+       <Route path="/spb/admin" element={
+         <ThemeProvider>
+           <RequireSpbAdmin>
+             <SpbAdmin />
+           </RequireSpbAdmin>
+         </ThemeProvider>
+       } />
+       <Route path="/spb/admin/login" element={
+         <ThemeProvider>
+           <SpbAdminLogin />
+         </ThemeProvider>
+       } />
+       <Route path="/spb/*" element={
+         <ThemeProvider>
+           <SpbApp />
+         </ThemeProvider>
+       } />
+      {CITIES.filter(c => !['omsk', 'spb'].includes(c.id)).map(c => (
+        <Route key={c.id} path={'/' + c.id} element={
+          <ThemeProvider><OrderPage key={c.id} city={c.id} /></ThemeProvider>
+        } />
+      ))}
+      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route
+        path="/admin"
+        element={
+          <ThemeProvider>
+            <RequireAdmin>
+              <AdminPage />
+            </RequireAdmin>
+          </ThemeProvider>
+        }
+      />
+      <Route path="/admin/login" element={
+        <ThemeProvider>
+          <AdminAccess />
+        </ThemeProvider>
+      } />
+    </Routes>
+    </Suspense>
+  );
+};
+
+
+const OrderPage: React.FC<{ city: string }> = ({ city }) => {
+  const { palette } = useTheme();
   const initialEmployeeOrderState: Omit<EmployeeOrder, 'id' | 'timestamp'> & { items: CurrentOrderItem[] } = {
     employeeName: '',
     department: '',
@@ -177,17 +250,13 @@ const App: React.FC = () => {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const [selectedDept, setSelectedDept] = useState<string>('Все отделы');
-  const [city, setCity] = useState<string>(() => {
-    try { return localStorage.getItem('city') || ''; } catch { return ''; }
-  });
+  const addresses = CITY_ADDRESSES[city];
   const [selectedAddress, setSelectedAddress] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const addr = localStorage.getItem('selectedAddress');
-      if (addr) return addr;
-      const list = CITY_ADDRESSES[city] || CITY_ADDRESSES.omsk;
-      return list[0]?.id || 'office';
-    }
-    return 'office';
+    try {
+      const saved = localStorage.getItem('address_' + city);
+      if (saved && addresses.some(a => a.id === saved)) return saved;
+    } catch { /* Storage is optional. */ }
+    return addresses[0].id;
   });
 
   const [lastEmployeeName, setLastEmployeeName] = useState<string>('');
@@ -198,32 +267,32 @@ const App: React.FC = () => {
     setTimeout(() => setNotification(null), type === 'delete-success' ? 2000 : 3000);
   };
 
-  const loadOrders = useCallback(async (date: string, address: string) => {
+  useEffect(() => {
+    let active = true;
+    setAllOrders([]);
     setIsLoadingOrders(true);
     setFetchError(null);
-    try {
-      const normalizedAddress = normalizeAddress(address);
-      const orders = await fetchOrdersFromAPI(date, normalizedAddress);
-      setAllOrders(orders);
-    } catch (error) {
-      console.error("Failed to fetch orders:", error);
-      setFetchError("Не удалось загрузить заказы. Попробуйте обновить страницу.");
-      showNotification('error', "Ошибка загрузки заказов.");
-    } finally {
-      setIsLoadingOrders(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadOrders(selectedAggregateDate, selectedAddress);
-  }, [selectedAggregateDate, selectedAddress, loadOrders]);
+    fetchOrdersFromAPI(selectedAggregateDate, normalizeAddress(selectedAddress), city)
+      .then(orders => {
+        if (active) setAllOrders(orders);
+      })
+      .catch(error => {
+        if (!active) return;
+        console.error("Failed to fetch orders:", error);
+        setFetchError("Не удалось загрузить заказы. Попробуйте обновить страницу.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingOrders(false);
+      });
+    return () => { active = false; };
+  }, [selectedAggregateDate, selectedAddress, city]);
 
   useEffect(() => {
     const loadMenu = async () => {
       try {
         const [items, sd, config] = await Promise.all([
           fetchMenuItems(city).catch(() => []), 
-          fetchSideDishes().catch(() => SIDE_DISHES),
+          fetchSideDishes(city).catch(() => SIDE_DISHES),
           fetchMenuConfig(city).catch(() => null)
         ]);
         
@@ -267,22 +336,14 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('selectedAddress', selectedAddress);
+      try { localStorage.setItem('address_' + city, selectedAddress); } catch { /* Storage is optional. */ }
       setCurrentEmployeeOrder(prev => ({
         ...prev,
         department: ''
       }));
       setSelectedDept('Все отделы');
     }
-  }, [selectedAddress]);
-
-  useEffect(() => {
-    try { localStorage.setItem('city', city); } catch {}
-    // Reset address to first for city
-    const list = CITY_ADDRESSES[city] || CITY_ADDRESSES.omsk;
-    const first = list[0]?.id || 'office';
-    setSelectedAddress(first);
-  }, [city]);
+  }, [selectedAddress, city]);
 
   useEffect(() => {
     if (lastEmployeeName && lastDepartment && currentEmployeeOrder.items.length === 0) {
@@ -358,7 +419,7 @@ const App: React.FC = () => {
     setConfirmModal({ open: false, type: 'send' });
     try {
       const normalizedAddress = normalizeAddress(selectedAddress);
-      const newOrder = await submitOrderToAPI({ ...currentEmployeeOrder, address: normalizedAddress });
+      const newOrder = await submitOrderToAPI({ ...currentEmployeeOrder, address: normalizedAddress }, city);
       if (newOrder.orderDate === selectedAggregateDate) {
         setAllOrders((prevOrders: EmployeeOrder[]) => [...prevOrders, newOrder]);
       } else {
@@ -385,7 +446,7 @@ const App: React.FC = () => {
     } finally {
       setIsSubmittingOrder(false);
     }
-  }, [currentEmployeeOrder, initialEmployeeOrderState, selectedAggregateDate, loadOrders, allOrders, selectedAddress]);
+  }, [currentEmployeeOrder, initialEmployeeOrderState, selectedAggregateDate, city, allOrders, selectedAddress]);
 
   const handleDeleteOrder = (id: string) => {
     setPendingDeleteId(id);
@@ -398,7 +459,7 @@ const App: React.FC = () => {
     setConfirmModal({ open: false, type: 'delete' });
     try {
       const normalizedAddress = normalizeAddress(selectedAddress);
-      await deleteOrderFromAPI(pendingDeleteId, normalizedAddress);
+      await deleteOrderFromAPI(pendingDeleteId, normalizedAddress, city);
       setAllOrders((prev: EmployeeOrder[]) => prev.filter((order: EmployeeOrder) => order.id !== pendingDeleteId));
       showNotification('delete-success', 'Заказ удалён.');
     } catch (error) {
@@ -492,101 +553,14 @@ const App: React.FC = () => {
     }
   }, [availableDepartments, selectedDept]);
 
-  const OrderPage: React.FC = () => {
-    const { palette } = useTheme();
-    return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: palette.colors.background }}>
-      <Header />
-      {/* Force city selection modal */}
-      {!city && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
-          <div className="rounded-lg shadow-lg p-6 w-full max-w-sm mx-2 animate-fade-in" style={{ backgroundColor: palette.colors.cardBg }}>
-            <h3 className="text-lg font-semibold mb-2" style={{ color: palette.colors.text }}>Выберите город</h3>
-            <p className="text-sm mb-4" style={{ color: palette.colors.textSecondary }}>Пожалуйста, выберите город для загрузки меню и адресов.</p>
-            <div className="space-y-2">
-              {CITIES.map(c => (
-                <button
-                  key={c.id}
-                  className="w-full text-left px-4 py-2 rounded border hover:opacity-80"
-                  style={{ 
-                    borderColor: palette.colors.border,
-                    color: palette.colors.text,
-                    backgroundColor: palette.colors.cardBg
-                  }}
-                  onClick={() => setCity(c.id)}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-      <div className="flex justify-center gap-4 mt-2 mb-2 flex-col sm:flex-row items-center">
-        {(city === 'omsk') && (
-          <button
-            className={`px-6 py-2 rounded-lg font-semibold border-2 transition-all duration-150`}
-            style={{ 
-              backgroundColor: selectedAddress === 'office' ? palette.colors.primary : palette.colors.cardBg,
-              color: selectedAddress === 'office' ? 'white' : palette.colors.text,
-              borderColor: selectedAddress === 'office' ? palette.colors.primary : palette.colors.border
-            }}
-            onClick={() => setSelectedAddress('office')}
-          >
-            Офис
-          </button>
-        )}
-        <div className="relative group">
-          <button className={`px-6 py-2 rounded-lg font-semibold border-2 transition-all duration-150 flex items-center gap-2`}
-          style={{ 
-            backgroundColor: selectedAddress !== 'office' ? palette.colors.primary : palette.colors.cardBg,
-            color: selectedAddress !== 'office' ? 'white' : palette.colors.text,
-            borderColor: selectedAddress !== 'office' ? palette.colors.primary : palette.colors.border
-          }}>
-            {selectedAddress === 'office' ? 'Выберите кофейню' : (CITY_ADDRESSES[city] || CITY_ADDRESSES.omsk).find(a => a.id === selectedAddress)?.label}
-            <svg className={`w-4 h-4`} style={{ color: selectedAddress !== 'office' ? 'white' : palette.colors.text }} fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-          <div className="absolute right-0 mt-1 w-56 rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10" style={{ backgroundColor: palette.colors.cardBg }}>
-            <div className="py-1">
-              {(CITY_ADDRESSES[city] || CITY_ADDRESSES.omsk).filter(addr => addr.id !== 'office').map(addr => (
-                <button
-                  key={addr.id}
-                  className={`block w-full text-left px-4 py-2 text-sm hover:opacity-80`}
-                  style={{ 
-                    color: selectedAddress === addr.id ? palette.colors.primary : palette.colors.text 
-                  }}
-                  onClick={() => setSelectedAddress(addr.id)}
-                >
-                  {addr.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="relative group">
-          <button className="px-6 py-2 rounded-lg font-semibold border-2 transition-all duration-150"
-            style={{ backgroundColor: palette.colors.cardBg, color: palette.colors.text, borderColor: palette.colors.border }}>
-            {(CITIES.find(c => c.id === city)?.label) || 'Город'}
-          </button>
-          <div className="absolute right-0 mt-1 w-56 rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10" style={{ backgroundColor: palette.colors.cardBg }}>
-            <div className="py-1">
-              {CITIES.map(c => (
-                <button
-                  key={c.id}
-                  className={`block w-full text-left px-4 py-2 text-sm hover:opacity-80`}
-                  style={{ 
-                    color: city === c.id ? palette.colors.primary : palette.colors.text 
-                  }}
-                  onClick={() => setCity(c.id)}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+  return (
+    <div className="ordering legacy-order min-h-screen flex flex-col" data-theme={palette.id}>
+      <Header><Link className="order-home" to="/">На главную</Link><ThemeSelector /></Header>
+      <div className="order-location">
+        <h2>{CITIES.find(c => c.id === city)?.label}</h2>
+        <OrderSelect label="Кофейня" placeholder="Выберите кофейню" value={selectedAddress}
+          options={addresses} searchable={addresses.length > 5} onChange={setSelectedAddress} />
+        <a href="#orders" className="order-jump">Заказы ↓</a>
       </div>
       {notification && (
         <div className={`p-4 text-white text-center fixed top-0 left-0 right-0 z-50 shadow-lg rounded-lg animate-fade-in ${
@@ -612,15 +586,16 @@ const App: React.FC = () => {
             menuConfigDishIds ? menuItems.filter(m => menuConfigDishIds!.includes(m.id)) : menuItems
           )}
           sideDishes={sides}
-          departments={selectedAddress === 'office' && city === 'omsk' ? DEPARTMENTS : []}
+          departments={[]}
+          city={city}
           isSubmitting={isSubmittingOrder}
           address={selectedAddress}
-          addressLabel={(CITY_ADDRESSES[city] || CITY_ADDRESSES.omsk).find(a => a.id === selectedAddress)?.label}
+          addressLabel={addresses.find(a => a.id === selectedAddress)?.label}
           isLoadingMenu={isLoadingMenu}
         />
         </section>
         <hr className="my-8" style={{ borderColor: palette.colors.border }} />
-        <section className="mb-4">
+        <section id="orders" className="mb-4">
           <Input
             aria-label="Выберите дату для сводки"
             id="aggregateDate"
@@ -637,21 +612,12 @@ const App: React.FC = () => {
           />
         </section>
         <section>
-          <h2 className="text-2xl md:text-3xl font-bold mb-6 tracking-tight" style={{ color: palette.colors.text }}>Индивидуальные заказы</h2>
-          <div className="mb-4 max-w-xs">
-            <Select
-              id="department-filter"
-              name="department-filter"
-              value={selectedDept}
-              onChange={setSelectedDept}
-              className=""
-              options={[
-                { id: '', label: 'Выберите отдел...' },
-                { id: 'Все отделы', label: 'Все отделы' },
-                ...availableDepartments.map(dept => ({ id: dept, label: dept }))
-              ]}
-            />
-            </div>
+
+          {availableDepartments.length > 1 && <div className="mb-4 max-w-xs">
+            <OrderSelect label="Отдел" placeholder="Все отделы" value={selectedDept}
+              options={['Все отделы', ...availableDepartments].map(label => ({ id: label, label }))}
+              onChange={setSelectedDept} />
+          </div>}
           <IndividualOrdersList
             orders={filteredOrders}
             menuItems={menuItems}
@@ -698,73 +664,6 @@ const App: React.FC = () => {
       </main>
       <Footer />
     </div>
-  );
-};
-
-  return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Загрузка…</div>}>
-    <Routes>
-      <Route path="/" element={
-        <ThemeProvider>
-          <CitySelector />
-        </ThemeProvider>
-      } />
-      <Route path="/omsk/admin" element={
-        <ThemeProvider key="omsk" omsk>
-          <RequireOmskAdmin>
-            <OmskAdmin />
-          </RequireOmskAdmin>
-        </ThemeProvider>
-      } />
-      <Route path="/omsk/admin/login" element={
-        <ThemeProvider key="omsk" omsk>
-          <OmskAdminLogin />
-        </ThemeProvider>
-      } />
-       <Route path="/omsk/*" element={
-         <ThemeProvider key="omsk" omsk>
-           <OmskApp />
-         </ThemeProvider>
-       } />
-       <Route path="/spb/admin" element={
-         <ThemeProvider>
-           <RequireSpbAdmin>
-             <SpbAdmin />
-           </RequireSpbAdmin>
-         </ThemeProvider>
-       } />
-       <Route path="/spb/admin/login" element={
-         <ThemeProvider>
-           <SpbAdminLogin />
-         </ThemeProvider>
-       } />
-       <Route path="/spb/*" element={
-         <ThemeProvider>
-           <SpbApp />
-         </ThemeProvider>
-       } />
-       <Route path="/:city" element={
-        <ThemeProvider>
-          <OrderPage />
-        </ThemeProvider>
-      } />
-      <Route
-        path="/admin"
-        element={
-          <ThemeProvider>
-            <RequireAdmin>
-              <AdminPage />
-            </RequireAdmin>
-          </ThemeProvider>
-        }
-      />
-      <Route path="/admin/login" element={
-        <ThemeProvider>
-          <AdminAccess />
-        </ThemeProvider>
-      } />
-    </Routes>
-    </Suspense>
   );
 };
 

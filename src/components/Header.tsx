@@ -15,7 +15,7 @@ const Header: React.FC<HeaderProps> = ({ children }) => {
   const headerText = palette.omskOnly ? palette.colors.text : 'white';
 
   return (
-    <header className="px-4 py-3 sm:p-5 shadow-md sticky top-0 z-40" style={{ backgroundColor: palette.omskOnly ? palette.colors.cardBg : '#1f2937' }}>
+    <header className="site-header px-4 py-3 sm:p-5 shadow-md sticky top-0 z-40" style={{ backgroundColor: palette.omskOnly ? palette.colors.cardBg : '#1f2937' }}>
       <div className="container mx-auto flex justify-between items-center">
         <div className="flex items-center gap-2 sm:gap-4">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight" style={{ color: headerText }}>Обеды</h1>

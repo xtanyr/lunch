@@ -891,6 +891,33 @@ export function setSetting(key: string, value: string) {
   return { success: true };
 }
 
+// Older orders only reference menu IDs. Read hidden versions too, never match by name alone.
+function addMissingCompositions(items: Record<string, unknown>[]) {
+  const sources = [
+    ['week_menu_items', 'dishId', 'dishName', 'composition'],
+    ['vegan_items', 'dishId', 'dishName', 'composition'],
+    ['other_items', 'dishId', 'dishName', 'composition'],
+    ['pastries', 'dishId', 'dishName', 'composition'],
+    ['garnishes', 'garnish', 'garnishName', 'garnishComposition'],
+    ['sauces', 'sauce', 'sauceName', 'sauceComposition'],
+  ] as const;
+  for (const [table, key, name, field] of sources) {
+    const missing = items.filter(item => item[key] && !(field in item));
+    if (!missing.length) continue;
+    const ids = [...new Set(missing.map(item => item[key]))];
+    const rows = db.prepare(`SELECT id, name, composition FROM ${table}
+      WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)) as
+      { id: string; name: string; composition: string | null }[];
+    const byId = new Map(rows.map(row => [row.id, row]));
+    for (const item of missing) {
+      const match = byId.get(item[key] as string);
+      if (!match || (item[name] && match.name !== item[name])) continue;
+      item[name] = match.name;
+      item[field] = match.composition ?? '';
+    }
+  }
+}
+
 // Order operations
 export function getOrdersByDate(date: string, address: string) {
   try {
@@ -913,7 +940,9 @@ export function getOrdersByDate(date: string, address: string) {
     query += ` ORDER BY timestamp DESC`;
     
     const stmt = db.prepare(query);
-    return stmt.all(...params).map(parseOrderItems);
+    const orders = stmt.all(...params).map(parseOrderItems);
+    addMissingCompositions(orders.flatMap(order => order.items));
+    return orders;
   } catch (error) {
     console.error('Error getting orders by date:', error);
     return [];

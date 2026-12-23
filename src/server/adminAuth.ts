@@ -3,8 +3,10 @@ import type { Request, RequestHandler } from 'express';
 
 export type AdminScope = 'omsk' | 'generic';
 
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-const SESSION_TTL_SECONDS = SESSION_TTL_MS / 1000;
+const SESSION_TTL_SECONDS: Record<AdminScope, number> = {
+  omsk: 7 * 24 * 60 * 60,
+  generic: 8 * 60 * 60,
+};
 const LOGIN_WINDOW_MS = 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
 const MAX_LOGIN_CLIENTS = 5_000;
@@ -126,8 +128,9 @@ export function createAdminAuth({ codes, secureCookies, now = Date.now }: Create
         if (session.expiresAt <= currentTime) sessions.delete(id);
       }
       const sessionId = randomBytes(32).toString('base64url');
-      sessions.set(sessionId, { scope, expiresAt: currentTime + SESSION_TTL_MS });
-      response.setHeader('Set-Cookie', cookieHeader(scope, `${sessionId}.${sign(scope, sessionId)}`, SESSION_TTL_SECONDS));
+      const ttl = SESSION_TTL_SECONDS[scope];
+      sessions.set(sessionId, { scope, expiresAt: currentTime + ttl * 1000 });
+      response.setHeader('Set-Cookie', cookieHeader(scope, `${sessionId}.${sign(scope, sessionId)}`, ttl));
       return response.json({ valid: true });
     }
 

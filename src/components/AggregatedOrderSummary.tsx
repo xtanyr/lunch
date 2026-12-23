@@ -102,7 +102,7 @@ const AggregatedOrderSummary: React.FC<AggregatedOrderSummaryProps> = ({
     
     for (const loc of locations) {
       try {
-        const response = await fetchOrdersForDateRange(date, date, loc);
+        const response = await fetchOrdersForDateRange(date, date, loc, city);
         if (response[date] && response[date].length > 0) {
           allOrders[loc] = response[date];
         }

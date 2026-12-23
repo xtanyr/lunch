@@ -37,6 +37,7 @@ describe('createAdminAuth', () => {
         body: JSON.stringify({ code: 'shared' }),
       });
       expect(login.status).toBe(200);
+      expect(login.headers.get('set-cookie')).toContain(scope === 'omsk' ? 'Max-Age=604800' : 'Max-Age=28800');
       const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
       expect((await fetch(`${baseUrl}/${scope}/private`, { headers })).status).toBe(200);
       expect((await fetch(`${baseUrl}/${other}/private`, { headers })).status).toBe(401);
@@ -79,7 +80,7 @@ describe('createAdminAuth', () => {
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Strict');
     expect(cookie).toContain('Path=/');
-    expect(cookie).toContain('Max-Age=28800');
+    expect(cookie).toContain('Max-Age=604800');
     expect(cookie).toContain('Secure');
     expect((await fetch(`${baseUrl}/omsk/private`, { headers: { Cookie: cookie.split(';')[0] } })).status).toBe(200);
   });
@@ -143,7 +144,9 @@ describe('createAdminAuth', () => {
       body: JSON.stringify({ code: 'omsk-secret' }),
     });
     const secondCookie = secondLogin.headers.get('set-cookie')!.split(';')[0];
-    now += 8 * 60 * 60 * 1000 + 1;
+    now += 7 * 24 * 60 * 60 * 1000 - 1;
+    expect((await fetch(`${baseUrl}/omsk/private`, { headers: { Cookie: secondCookie } })).status).toBe(200);
+    now += 1;
     expect((await fetch(`${baseUrl}/omsk/private`, { headers: { Cookie: secondCookie } })).status).toBe(401);
   });
 

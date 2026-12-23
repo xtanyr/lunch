@@ -997,7 +997,8 @@ function priceOmskOrder(requested) {
     if (selected.has(slot)) return { error: 'Выберите одно блюдо в каждом разделе.' };
     selected.add(slot);
     const { protein, carbs, fats, grams, calories } = dish;
-    const priced = { dishId: dish.id, category, dishName: dish.name, price: omskDishPrice(dish, category) };
+    const priced = { dishId: dish.id, category, dishName: dish.name,
+      composition: dish.composition ?? '', price: omskDishPrice(dish, category) };
     for (const [field, value] of Object.entries({ protein, carbs, fats, grams, calories })) {
       if (item[field] != null && value != null) priced[field] = value;
     }

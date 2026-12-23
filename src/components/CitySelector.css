@@ -1,0 +1,33 @@
+.city-home { min-height: 100svh; display: flex; flex-direction: column; }
+.city-top, .city-home main { width: min(1080px, 91%); margin-inline: auto; }
+.city-top, .city-brand, .city-link > span { display: flex; align-items: center; justify-content: space-between; }
+.city-top { padding: 24px 0; border-bottom: 1px solid var(--color-border); }
+.city-brand { gap: 12px; font-size: 23px; font-weight: 700; letter-spacing: -.5px; }
+.city-home main { margin-block: auto; padding: 56px 0 15vh; }
+.city-home h1 { font-size: clamp(32px, 5vw, 54px); line-height: 1.12; font-weight: 700; letter-spacing: -.04em; margin-bottom: 36px; text-align: center; }
+.city-home nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(12px,2vw,24px); }
+.city-link {
+  --sky: #ffede2; --shadow: #ffc0a5; --paper: #fffaf0; --sun: #f45b3e; --ink: #753225;
+  border-radius: 18px;
+}
+.city-link.spb { --sky: #e4f2fe; --shadow: #9cc9e6; --sun: #fda963; --ink: #1c4c6a; --paper: #fffcf4; }
+.city-link.samara { --sky: #e5f3e9; --shadow: #99cdb7; --sun: #fbb568; --ink: #1c544a; --paper: #fffbee; }
+.city-art { border-radius: 18px; background: var(--sky); color: var(--ink); width: 100%; display: block; }
+.city-link > span { padding: 14px 0; font-weight: 700; font-size: clamp(21px,2.1vw,27px); letter-spacing: -.025em; }
+.city-link > span svg { flex: none; width: 40px; height: 40px; padding: 9px; color: var(--link); background: var(--tint); border-radius: 50%; }
+.city-link:is(:hover,:focus-visible) { color: var(--link); }
+.city-link:is(:hover,:focus-visible) span svg { background: var(--action); color: white; }
+@media (prefers-reduced-motion:no-preference) {
+  .city-link { transition: transform .18s, color .18s; }
+  .city-link:hover { transform: translateY(-4px); }
+}
+@media (max-width: 700px) {
+  .city-home nav { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .city-top { padding: 16px 0; }
+  .city-home main { padding: 36px 0 12vh; }
+  .city-home h1 { text-align: left; margin-bottom: 22px; }
+  .city-link { display: flex; align-items: stretch; border-radius: 16px; }
+  .city-art { width: 37%; min-height: 92px; }
+  .city-link > span { flex: 1; padding-left: 12px; font-size: clamp(16px,5vw,20px); gap: 6px; }
+  .city-link > span svg { width: 32px; height: 32px; padding: 7px; }
+}

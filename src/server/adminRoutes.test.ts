@@ -419,7 +419,7 @@ describe('admin route protection', () => {
     const rows = [header, ['Супы'], broth, ['Гарниры'], ['Рис ВЕГЕТАРИАН', 'Рис', 120, 0, '130 ккал (белки 2, жиры 0, углеводы 28)']];
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Меню');
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([...rows, ['Неизвестный раздел']]), 'Ошибка');
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([header, ['Супы'], [...broth.slice(0, 3), 280, broth[4]]]), 'Новая цена');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([header, ['Супы'], [broth[0], 'Картофель', 250, 280, broth[4]]]), 'Новая цена');
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
     const post = (action: string, sheet: string, adminCookie = cookie) => fetch(
       `${baseUrl}/api/omsk/import/supplier/${action}?${new URLSearchParams({ sheet, week: '3' })}`,
@@ -455,9 +455,11 @@ describe('admin route protection', () => {
       body: JSON.stringify({ weekNumber: 3 }),
     })).ok).toBe(true);
     const order = { employeeName: 'Тест истории', department: 'QA', orderDate, address: 'office', totalPrice: 210,
-      items: [{ dishId: imported[0].id, dishName: imported[0].name, category: 'broth', price: 210 }] };
+      items: [{ dishId: imported[0].id, dishName: imported[0].name, category: 'broth', price: 210, composition: 'Морковь, укроп' }] };
     expect((await fetch(`${baseUrl}/api/omsk/orders`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        ...order, items: [{ ...order.items[0], composition: 'Не из меню' }],
+      }),
     })).status).toBe(201);
     // The single-menu UI sends just the sheet. Use the live menu, even when it isn't number 1.
     const replaceCurrent = (sheet: string) => fetch(
@@ -471,6 +473,15 @@ describe('admin route protection', () => {
     expect(archive).toContainEqual(expect.objectContaining({ id: imported[0].id, price: 210, isActive: 0 }));
     expect(archive).toContainEqual(expect.objectContaining({ id: 'old-hot', isActive: 0 }));
     expect(await fetch(`${baseUrl}/api/omsk/orders/${orderDate}?address=all`).then(r => r.json())).toEqual([expect.objectContaining(order)]);
+    // Simulate a pre-snapshot order, then read the hidden dish, not the new namesake.
+    const history = new Database(path.join(dataDir, 'omsk.db'));
+    try {
+      const stored = history.prepare('SELECT items FROM orders WHERE orderDate = ?').get(orderDate) as { items: string };
+      expect(JSON.parse(stored.items)[0].composition).toBe('Морковь, укроп');
+      history.prepare("UPDATE orders SET items = json_remove(items, '$[0].composition') WHERE orderDate = ?").run(orderDate);
+    } finally { history.close(); }
+    expect(await fetch(`${baseUrl}/api/omsk/orders/${orderDate}?address=office`).then(r => r.json()))
+      .toEqual([expect.objectContaining(order)]);
     const exported = await fetch(`${baseUrl}/api/omsk/export/excel?startDate=${orderDate}&endDate=${orderDate}`, { headers: { Cookie: cookie } });
     expect(exported.ok).toBe(true);
     const report = XLSX.read(await exported.arrayBuffer());

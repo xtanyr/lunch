@@ -39,7 +39,7 @@ const CategoryAsList: React.FC<CategoryAsListProps> = ({
     <section aria-labelledby={`category-title-${category.replace(/\s+/g, '-').toLowerCase()}`}>
       <h3 
         id={`category-title-${category.replace(/\s+/g, '-').toLowerCase()}`} 
-        className="text-2xl font-semibold text-black mb-6 border-b-2 border-[#ff4139] pb-3"
+        className="text-2xl font-semibold text-black mb-6 border-b-2 border-[var(--action)] pb-3"
       >
         {title}
       </h3>
@@ -52,8 +52,8 @@ const CategoryAsList: React.FC<CategoryAsListProps> = ({
             <div key={dish.id}>
               <div 
                 className={`
-                  inline-block border rounded-md transition-all duration-150 ease-in-out
-                  ${isSelected ? 'border-[#ff4139] bg-red-50' : 'border-neutral-300 bg-white'}
+                  block rounded-lg transition-colors
+                  ${isSelected ? 'bg-[var(--tint)]' : 'bg-white'}
                 `}
               >
                 <div className="w-full">
@@ -66,7 +66,7 @@ const CategoryAsList: React.FC<CategoryAsListProps> = ({
                   >
                     <span className="block w-full">{dish.name}</span>
                   </Button>
-                  <div className="mt-1 ml-2 text-xs text-gray-600 leading-relaxed">
+                  <div className="px-3 pb-3 text-xs text-gray-600 leading-relaxed">
                     {dish.composition && (
                       <div>
                         <span className="font-medium text-gray-700">Состав:</span> {dish.composition}

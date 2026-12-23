@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmployeeOrder } from '../types';
+import DishNutrition from './DishNutrition';
+import OrderSelect from './OrderSelect';
 import OmskOrderForm from './OmskOrderForm';
 import { sumPrices } from '../utils/omskPricing';
 import Header from './Header';
@@ -12,8 +14,8 @@ import { SkeletonCard } from './ui/Skeleton';
 import { clearOrderCancellationToken, getOrderCancellationToken, hasOrderCancellationToken, storeOrderCancellationToken } from '../utils/orderCancellation';
 
 // Omsk-specific API functions that use SQLite
-const fetchOmskOrdersFromAPI = async (date: string, address: string) => {
-  const response = await fetch(`/api/omsk/orders/${date}?address=${encodeURIComponent(address)}`);
+const fetchOmskOrdersFromAPI = async (date: string, address: string, signal: AbortSignal) => {
+  const response = await fetch(`/api/omsk/orders/${date}?address=${encodeURIComponent(address)}`, { signal, cache: 'no-store' });
   if (!response.ok) throw new Error('Failed to fetch orders');
   return response.json();
 };
@@ -94,9 +96,6 @@ const OmskApp: React.FC = () => {
   const [isSubmittingOrder, setIsSubmittingOrder] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
-  const [garnishes, setGarnishes] = useState<any[]>([]);
-  const [sauces, setSauces] = useState<any[]>([]);
-  
   const [selectedAddress, setSelectedAddress] = useState(() => safeGetItem<string>('omsk_selectedAddress', 'office'));
   const [addressLoaded, setAddressLoaded] = useState(false);
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
@@ -145,18 +144,13 @@ const OmskApp: React.FC = () => {
 
   const addressReady = addressLoaded && !!selectedAddress && (selectedAddress === 'office' || !cafeError);
 
-  // Initialize selectedDepartment from localStorage on mount
-  useEffect(() => {
-    const saved = safeGetItem<string>('selectedDepartment', '');
-    if (saved) {
-      setSelectedDepartment(saved);
-    }
+  const cafeName = cafes.find(cafe => cafe.id === selectedAddress)?.label;
+  const [ordersRefresh, setOrdersRefresh] = useState(0);
+  const refreshOrders = useCallback((date: string) => {
+    setSelectedDepartment('all');
+    setSelectedAggregateDate(date);
+    setOrdersRefresh(n => n + 1);
   }, []);
-
-  // Save selectedDepartment to localStorage whenever it changes
-  useEffect(() => {
-    safeSetItem('selectedDepartment', selectedDepartment);
-  }, [selectedDepartment]);
 
   // Save selectedAddress to localStorage whenever it changes (only after initial load)
   useEffect(() => {
@@ -180,56 +174,25 @@ const OmskApp: React.FC = () => {
     setTimeout(() => setNotification(null), type === 'delete-success' ? 2000 : 3000);
   };
 
-  const loadOrders = useCallback(async (date: string, address: string) => {
+  useEffect(() => {
+    if (!addressReady || !selectedAggregateDate) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     setIsLoadingOrders(true);
+    setAllOrders([]);
     setFetchError(null);
-    try {
-      const orders = await fetchOmskOrdersFromAPI(date, address);
-
-      // Show every order (do not hide any based on validation), so the site
-      // matches the Excel export which includes all stored orders.
-      const validatedOrders = Array.isArray(orders) ? orders : [];
-
-      setAllOrders(validatedOrders);
-    } catch (error) {
-      console.error("Failed to fetch orders:", error);
-      setFetchError("Не удалось загрузить заказы.");
-      showNotification('error', "Ошибка загрузки заказов.");
-    } finally {
-      setIsLoadingOrders(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (addressReady) loadOrders(selectedAggregateDate, selectedAddress);
-  }, [addressReady, selectedAggregateDate, selectedAddress, loadOrders]);
-
-  // Load garnishes and sauces for display
-  useEffect(() => {
-    const loadGarnishesSauces = async () => {
-      try {
-        const [garnishesRes, saucesRes] = await Promise.all([
-          fetch('/api/omsk/garnishes'),
-          fetch('/api/omsk/sauces')
-        ]);
-        const garnishesData = await garnishesRes.json();
-        const saucesData = await saucesRes.json();
-        // Normalize: support both { id, name } objects and pipe-delimited strings "id|name"
-        const normalize = (data: any[]) => data.map((item: any) => {
-          if (typeof item === 'string') {
-            const [id, name] = item.split('|');
-            return { id: id?.trim(), name: name?.trim() };
-          }
-          return { ...item, id: item.id || item.key };
-        });
-        setGarnishes(normalize(garnishesData));
-        setSauces(normalize(saucesData));
-      } catch (error) {
-        console.error('Failed to load garnishes/sauces:', error);
-      }
-    };
-    loadGarnishesSauces();
-  }, []);
+    fetchOmskOrdersFromAPI(selectedAggregateDate, selectedAddress, signal)
+      .then(rows => {
+        if (!signal.aborted) setAllOrders(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (!signal.aborted) setFetchError('Не удалось загрузить заказы.');
+      })
+      .finally(() => {
+        if (!signal.aborted) setIsLoadingOrders(false);
+      });
+    return () => controller.abort();
+  }, [addressReady, selectedAggregateDate, selectedAddress, ordersRefresh]);
 
   const handleOrderSubmit = useCallback(() => {
     setConfirmModal({ open: true });
@@ -270,14 +233,13 @@ const OmskApp: React.FC = () => {
         return;
       }
       
-      setAllOrders((prevOrders: EmployeeOrder[]) => [...prevOrders, newOrder]);
+      refreshOrders(newOrder.orderDate);
       
       // Increase selected date by 1 day after successful order
       const currentDate = new Date(currentEmployeeOrder.orderDate);
       currentDate.setDate(currentDate.getDate() + 1);
       const nextDate = currentDate.toISOString().split('T')[0];
       
-setSelectedAggregateDate(nextDate);
         
       // Save name and department to localStorage for next time
       safeSetItem('omsk_employeeName', currentEmployeeOrder.employeeName);
@@ -300,7 +262,7 @@ setSelectedAggregateDate(nextDate);
     } finally {
       setIsSubmittingOrder(false);
     }
-  }, [currentEmployeeOrder, addressDisabled]);
+  }, [currentEmployeeOrder, addressDisabled, refreshOrders]);
 
   const handleDeleteOrder = (id: string) => {
     setPendingDeleteId(id);
@@ -327,7 +289,7 @@ setSelectedAggregateDate(nextDate);
   const ordersForSelectedDate = allOrders
     .filter((order: EmployeeOrder) => order.orderDate === selectedAggregateDate)
     .filter((order: EmployeeOrder) => 
-      selectedDepartment === 'all' || order.department === selectedDepartment
+      selectedAddress !== 'office' || selectedDepartment === 'all' || order.department === selectedDepartment
     )
     .sort((a, b) => {
       // Sort by timestamp (newest first)
@@ -336,14 +298,13 @@ setSelectedAggregateDate(nextDate);
 
   return (
     <div 
-      className="min-h-screen flex flex-col"
-      style={{ backgroundColor: palette.colors.background, color: palette.colors.text }}
+      className="ordering omsk-order min-h-screen flex flex-col" data-theme={palette.id}
     >
       <Header>
         <div className="flex items-center gap-4">
           <button
             onClick={() => navigate('/')}
-            className="text-sm hover:underline"
+            className="order-home text-sm hover:underline"
             style={{ color: palette.colors.textSecondary }}
           >
             ← На главную
@@ -352,28 +313,17 @@ setSelectedAggregateDate(nextDate);
         </div>
       </Header>
       
-      {/* Address Selection */}
-      <div className="flex justify-center gap-3 mt-4 mb-6 flex-col sm:flex-row items-stretch sm:items-center w-full sm:w-auto">
-        <button
-          className={`px-6 py-3 rounded-lg font-semibold border-2 transition-all duration-150 w-full sm:w-auto ${
-            selectedAddress === 'office' ? 'text-white border-transparent' : ''
-          }`}
-          style={{ 
-            backgroundColor: selectedAddress === 'office' ? palette.colors.primary : 'transparent',
-            borderColor: selectedAddress === 'office' ? palette.colors.primary : palette.colors.border
-          }}
-          onClick={() => setSelectedAddress('office')}
-        >
-          Офис
-        </button>
-        <select aria-label="Кофейня" className="px-4 py-3 rounded-lg border-2 font-semibold min-w-0"
-          style={{ backgroundColor: palette.colors.cardBg, borderColor: selectedAddress && selectedAddress !== 'office' ? palette.colors.primary : palette.colors.border }}
-          value={selectedAddress === 'office' ? '' : selectedAddress}
-          disabled={!cafes.length || cafeError}
-          onChange={event => setSelectedAddress(event.target.value)}>
-          <option value="" disabled>{!addressLoaded ? 'Загрузка…' : cafeError ? 'Кофейни недоступны' : cafes.length ? 'Выберите кофейню' : 'Нет доступных кофеен'}</option>
-          {cafes.map(cafe => <option key={cafe.id} value={cafe.id}>{cafe.label}</option>)}
-        </select>
+      <div className="order-location" id="location">
+        <h2>Омск</h2>
+        <div className="order-places">
+          <button type="button" className="office-button" aria-pressed={selectedAddress === 'office'}
+            onClick={() => { setSelectedDepartment('all'); setSelectedAddress('office'); }}>Офис</button>
+          <OrderSelect label="Кофейня" value={selectedAddress} options={cafes} searchable
+            placeholder={!addressLoaded ? 'Загрузка…' : cafeError ? 'Кофейни недоступны' : cafes.length ? 'Выберите кофейню' : 'Нет доступных кофеен'}
+            disabled={!cafes.length || cafeError}
+            onChange={id => { setSelectedDepartment('all'); setSelectedAddress(id); }} />
+        </div>
+        {addressReady && <a className="order-jump" href="#orders">Заказы ↓</a>}
       </div>
       {cafeError ? <p role="alert" className="text-center">Не удалось загрузить кофейни. <button className="underline" onClick={() => setRefresh(n => n + 1)}>Повторить</button></p>
         : addressLoaded && !selectedAddress && <p role="status" className="text-center">Кофейня больше не принимает заказы. Выберите другой адрес.</p>}
@@ -386,15 +336,10 @@ setSelectedAggregateDate(nextDate);
           {notification.message}
         </div>
       )}
-      {fetchError && (
-        <div className="p-4 bg-red-700 text-white text-center fixed top-16 left-0 right-0 z-40 shadow-lg">
-          {fetchError}
-        </div>
-      )}
 
-      {addressReady && <main className={`flex-grow container mx-auto p-4 md:p-8 space-y-8 ${fetchError ? 'mt-2' : 'mt-1'}`}>
+      {addressReady && <main className="order-layout">
         {/* Order Form */}
-        <section>
+        <section className="order-new">
           <h2 className="text-2xl font-bold mb-4" style={{ color: palette.colors.text }}>Новый заказ</h2>
           <OmskOrderForm
             currentOrder={currentEmployeeOrder}
@@ -402,16 +347,11 @@ setSelectedAggregateDate(nextDate);
             onSubmit={handleOrderSubmit}
             isSubmitting={isSubmittingOrder}
             selectedAddress={selectedAddress}
-            coffeeShop={cafes.find(cafe => cafe.id === selectedAddress)?.label}
+            coffeeShop={cafeName}
             onAddressDisabled={addressDisabled}
             onNotification={(type, message) => showNotification(type, message)}
-            onRandomComplete={(date) => {
-              setSelectedAggregateDate(date);
-              loadOrders(date, selectedAddress);
-            }}
-            onOrderCreated={(order) => {
-              setAllOrders((prev) => [...prev, order]);
-            }}
+            onRandomComplete={refreshOrders}
+            onOrderCreated={order => refreshOrders(order.orderDate)}
             onSubmitDirect={async (order) => {
               const result = await submitOmskOrderToAPI(order, addressDisabled);
               return result;
@@ -420,38 +360,25 @@ setSelectedAggregateDate(nextDate);
         </section>
 
         {/* Orders List */}
-        <section className="flex-1 overflow-visible" style={{ minHeight: '400px' }}>
-          <div className="flex flex-col sm:flex-row justify-between items-start gap-3 sm:gap-4">
-            <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 w-full sm:w-auto">
-              <h2 className="text-2xl font-bold" style={{ color: palette.colors.text }}>Заказы</h2>
-              <select
-                value={selectedDepartment}
-                onChange={(e) => setSelectedDepartment(e.target.value)}
-                className="px-3 py-2 rounded border text-sm min-h-[44px] w-full sm:w-auto"
-                style={{ 
-                  borderColor: palette.colors.border,
-                  backgroundColor: palette.colors.cardBg,
-                  color: palette.colors.text
-                }}
-              >
-                <option value="all">Все отделы</option>
-                {Array.from(new Set(allOrders.map(o => o.department).filter(Boolean)))
-                  .sort((a, b) => a.localeCompare(b, 'ru-RU'))
-                  .map(dept => (
-                    <option key={dept} value={dept}>{dept}</option>
-                  ))}
-              </select>
-            </div>
-            <input
-              type="date"
-              value={selectedAggregateDate}
-              onChange={(e) => setSelectedAggregateDate(e.target.value)}
-              className="px-4 py-2 rounded-lg border w-full sm:w-auto min-h-[44px]"
-              style={{ borderColor: palette.colors.border, backgroundColor: palette.colors.cardBg, color: palette.colors.text }}
-            />
+        <section className="order-history" id="orders" aria-labelledby="history-title">
+          <div className="history-title">
+            <h2 id="history-title">Заказы</h2>
+            <span className="history-place">{cafeName || 'Офис'}</span>
+            <a className="order-jump" href="#location">К меню ↑</a>
           </div>
-          
-          {isLoadingOrders ? (
+          <div className="history-filters">
+            <input type="date" aria-label="Дата заказов" value={selectedAggregateDate}
+              onChange={event => {
+                if (event.target.value) refreshOrders(event.target.value);
+              }} />
+            {selectedAddress === 'office' && <OrderSelect label="Фильтр по отделу" placeholder="Все отделы"
+              value={selectedDepartment} onChange={setSelectedDepartment}
+              options={[{ id: 'all', label: 'Все отделы' }, ...Array.from(new Set(allOrders.map(o => o.department).filter(Boolean)))
+                .sort((a, b) => a.localeCompare(b, 'ru')).map(label => ({ id: label, label }))]} />}
+          </div>
+          <div className="order-results">
+          {fetchError ? <p role="alert">{fetchError} <button className="underline" onClick={() => refreshOrders(selectedAggregateDate)}>Повторить</button></p>
+          : isLoadingOrders ? (
             <div className="space-y-2">
               <SkeletonCard />
               <SkeletonCard />
@@ -460,18 +387,14 @@ setSelectedAggregateDate(nextDate);
           ) : ordersForSelectedDate.length === 0 ? (
             <div className="text-center p-4" style={{ color: palette.colors.textSecondary }}>Нет заказов на эту дату</div>
           ) : (
-            <div className="space-y-2 overflow-visible" style={{ maxHeight: 'none' }}>
-              <div className="text-xs p-2 rounded" style={{ backgroundColor: palette.colors.cardBg, color: palette.colors.textSecondary }}>
+            <div>
+              <div className="text-sm mb-3" style={{ color: palette.colors.textSecondary }}>
                 Показано {ordersForSelectedDate.length} из {allOrders.length} заказов
               </div>
               {ordersForSelectedDate.map((order: EmployeeOrder) => (
                 <div
                   key={order.id}
-                  className="p-4 rounded-lg border flex justify-between items-center"
-                  style={{ 
-                    backgroundColor: palette.colors.cardBg,
-                    borderColor: palette.colors.border
-                  }}
+                  className="order-row"
                 >
                   <div>
                     <div className="font-semibold" style={{ color: palette.colors.text }}>{order.employeeName}</div>
@@ -485,36 +408,13 @@ setSelectedAggregateDate(nextDate);
                     </div>
                     <div className="text-sm mt-1" style={{ color: palette.colors.textSecondary }}>
                       {order.items?.map((item: any, idx: number) => {
-                        // Build a robust lookup: match by id, name, or the full key string
-                        const resolveItem = (list: any[], value: string | undefined) => {
-                          if (!value) return null;
-                          return list.find(x =>
-                            x.id === value ||
-                            x.name === value ||
-                            x.key === value ||
-                            // Handle case where value IS the name already
-                            (x.id && value.startsWith('garnish_') === false && value.startsWith('sauce_') === false && x.name === value)
-                          ) || null;
-                        };
-                        const garnishItem = resolveItem(garnishes, item.garnish);
-                        const sauceItem = resolveItem(sauces, item.sauce);
-                        // If still not resolved, check if the value looks like an ID and try matching by suffix
-                        const resolveNameFromId = (list: any[], id: string | undefined) => {
-                          if (!id) return undefined;
-                          const found = list.find(x => x.id === id || x.key === id);
-                          if (found) return found.name;
-                          // If it doesn't look like an ID (no underscore+digits pattern), treat as name directly
-                          if (!/_([\d]+)$/.test(id)) return id;
-                          return undefined;
-                        };
-                        const garnishName = garnishItem?.name || item.garnishName || resolveNameFromId(garnishes, item.garnish);
-                        const sauceName = sauceItem?.name || item.sauceName || resolveNameFromId(sauces, item.sauce);
-                        // Show garnish + dish on one line if garnishInSameBox is true (applies to all orders)
+                        const garnishName = item.garnishName || item.garnish;
+                        const sauceName = item.sauceName || item.sauce;
                         const shouldCombine = item.garnishInSameBox && garnishName;
                         
                         return (
                           <div key={item.dishId || idx} className="mb-2">
-                            <div className="font-medium">
+                            <div className="font-medium" style={{ color: palette.colors.text }}>
                               {shouldCombine ? (
                                 <span>{garnishName} + {item.dishName} <span className="text-xs text-gray-500">(вместе)</span></span>
                               ) : (
@@ -525,29 +425,18 @@ setSelectedAggregateDate(nextDate);
                               )}
                               {sauceName && <span className="font-normal"> + {sauceName}</span>}
                             </div>
-                            {(item.protein || item.carbs || item.fats || item.grams || item.calories) && (
-                              <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                                {item.protein && <span>Б: {item.protein}г </span>}
-                                {item.carbs && <span>У: {item.carbs}г </span>}
-                                {item.fats && <span>Ж: {item.fats}г</span>}
-                                {item.grams && <span> | {item.grams}г</span>}
-                                {item.calories && <span> | {item.calories}ккал</span>}
+                            <div className="mt-1">{item.composition ? `Состав: ${item.composition}` : 'Состав не указан'}</div>
+                            <DishNutrition value={item} />
+                            {garnishName && (
+                              <div className="mt-1">
+                                Состав гарнира: {item.garnishComposition || 'не указан'}
+                                <DishNutrition value={{ grams: item.garnishGrams, calories: item.garnishCalories }} />
                               </div>
                             )}
-                            {garnishName && (garnishItem?.composition || garnishItem?.grams || garnishItem?.calories) && (
-                              <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                                {garnishItem?.composition && <span>Состав гарнира: {garnishItem.composition} | </span>}
-                                {garnishItem?.grams && <span>{garnishItem.grams}г</span>}
-                                {garnishItem?.grams && garnishItem?.calories && <span> / </span>}
-                                {garnishItem?.calories && <span>{garnishItem.calories}ккал</span>}
-                              </div>
-                            )}
-                            {sauceName && (sauceItem?.composition || sauceItem?.grams || sauceItem?.calories) && (
-                              <div className="text-xs mt-1" style={{ color: palette.colors.textSecondary }}>
-                                {sauceItem?.composition && <span>Состав соуса: {sauceItem.composition} | </span>}
-                                {sauceItem?.grams && <span>{sauceItem.grams}г</span>}
-                                {sauceItem?.grams && sauceItem?.calories && <span> / </span>}
-                                {sauceItem?.calories && <span>{sauceItem.calories}ккал</span>}
+                            {sauceName && (
+                              <div className="mt-1">
+                                Состав соуса: {item.sauceComposition || 'не указан'}
+                                <DishNutrition value={{ grams: item.sauceGrams, calories: item.sauceCalories }} />
                               </div>
                             )}
                           </div>
@@ -556,6 +445,7 @@ setSelectedAggregateDate(nextDate);
                     </div>
                   </div>
                   {hasOrderCancellationToken(order.id) && <button
+                    aria-label={'Отменить заказ · ' + order.employeeName}
                     onClick={() => handleDeleteOrder(order.id)}
                     className="text-red-500 hover:text-red-700"
                     disabled={deletingOrderId === order.id}
@@ -566,6 +456,7 @@ setSelectedAggregateDate(nextDate);
               ))}
             </div>
           )}
+          </div>
         </section>
       </main>}
       

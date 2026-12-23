@@ -21,6 +21,7 @@ interface OrderFormProps {
   isSubmitting: boolean;
   address: string;
   addressLabel?: string;
+  city?: string;
   isLoadingMenu: boolean;
 }
 
@@ -51,6 +52,7 @@ const OrderForm: React.FC<OrderFormProps> = ({
   isSubmitting,
   address,
   addressLabel,
+  city,
   isLoadingMenu,
 }: OrderFormProps) => {
   const [shake, setShake] = useState(false);
@@ -72,14 +74,14 @@ const OrderForm: React.FC<OrderFormProps> = ({
   useEffect(() => {
     const loadDisabledRange = async () => {
       try {
-        const range = await fetchDisabledDates();
+        const range = await fetchDisabledDates(city);
         setDisabledRange(range);
       } catch (error) {
         console.error('Failed to load disabled range:', error);
       }
     };
     loadDisabledRange();
-  }, []);
+  }, [city]);
 
   useEffect(() => {
     // Check current date when range changes
@@ -247,7 +249,7 @@ const OrderForm: React.FC<OrderFormProps> = ({
 
   if (isLoadingMenu) {
     return (
-      <section aria-labelledby="order-form-title" className="bg-white p-6 md:p-8 rounded-lg shadow-lg space-y-8 border border-neutral-200">
+      <section aria-labelledby="order-form-title" className="space-y-6">
         <div className="text-center py-8">
           <div className="text-gray-500">Загрузка меню...</div>
         </div>
@@ -256,16 +258,16 @@ const OrderForm: React.FC<OrderFormProps> = ({
   }
 
   return (
-    <section aria-labelledby="order-form-title" className="bg-white p-6 md:p-8 rounded-lg shadow-lg space-y-8 border border-neutral-200">
+    <section aria-labelledby="order-form-title" className="space-y-6">
       <div className="mb-6">
-        <h2 id="order-form-title" className="text-3xl font-bold text-black">Создать новый заказ</h2>
+        <h2 id="order-form-title" className="text-3xl font-bold text-black">Новый заказ</h2>
         <details className="mt-2">
           <summary className="text-sm text-gray-600 cursor-pointer hover:text-gray-800">Информация о КБЖУ</summary>
           <p className="text-xs text-gray-600 mt-1">КБЖУ указан на 100г. Для блюд, у которых можно выбрать гарнир, КБЖУ указан только для основного блюда</p>
         </details>
       </div>
       
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className={`grid grid-cols-1 gap-6 ${address === 'office' ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
         <div className="flex flex-col">
           <Input
             label="Имя сотрудника"
@@ -284,62 +286,46 @@ const OrderForm: React.FC<OrderFormProps> = ({
             <div className="text-red-500 text-xs mt-1">Пожалуйста, введите имя сотрудника</div>
           )}
         </div>
-        <div className="flex flex-col">
-          {address === 'office' ? (
-            <>
-              <Select
-                label="Этаж"
-                id="floor"
-                name="floor"
-                value={selectedFloor}
-                onChange={(value) => {
-                  setSelectedFloor(value);
-                  setCurrentOrder(prev => ({ ...prev, department: '' }));
-                  updateCurrentOrderDetails('department', '');
-                }}
-                required
-                disabled={isSubmitting}
-                className={!selectedFloor ? 'border-red-500 ring-2 ring-red-400' : ''}
-              >
-                <option value="" disabled>Выберите этаж...</option>
-                <option value="10">10 этаж</option>
-                <option value="14">14 этаж</option>
-                <option value="5">5 этаж</option>
-              </Select>
-              <Select
-                label="Отдел"
-                id="department"
-                name="department"
-                value={localDepartment}
-                onChange={handleInputChange}
-                required
-                aria-required="true"
-                disabled={isSubmitting}
-                className={showDeptError ? 'border-red-500 ring-2 ring-red-400' : ''}
-              >
-                <option value="" disabled>Выберите отдел...</option>
-                {(selectedFloor === '10' ? FLOOR_10_DEPARTMENTS : selectedFloor === '5' ? FLOOR_5_DEPARTMENTS : FLOOR_14_DEPARTMENTS).map(dept => (
-                  <option key={dept} value={dept}>{dept}</option>
-                ))}
-              </Select>
-            </>
-          ) : (
-            <Input
-              label="Кофейня"
+        {address === 'office' && <div className="flex flex-col">
+            <Select
+              label="Этаж"
+              id="floor"
+              name="floor"
+              value={selectedFloor}
+              onChange={(value) => {
+                setSelectedFloor(value);
+                setCurrentOrder(prev => ({ ...prev, department: '' }));
+                updateCurrentOrderDetails('department', '');
+              }}
+              required
+              disabled={isSubmitting}
+              className={!selectedFloor ? 'border-red-500 ring-2 ring-red-400' : ''}
+            >
+              <option value="" disabled>Выберите этаж...</option>
+              <option value="10">10 этаж</option>
+              <option value="14">14 этаж</option>
+              <option value="5">5 этаж</option>
+            </Select>
+            <Select
+              label="Отдел"
               id="department"
               name="department"
-              value={addressLabel || ''}
-              disabled
-              readOnly
+              value={localDepartment}
+              onChange={handleInputChange}
               required
               aria-required="true"
-              className="bg-neutral-100 cursor-not-allowed"
-            />
-          )}
-          {showDeptError && address === 'office' && (
+              disabled={isSubmitting}
+              className={showDeptError ? 'border-red-500 ring-2 ring-red-400' : ''}
+            >
+              <option value="" disabled>Выберите отдел...</option>
+              {(selectedFloor === '10' ? FLOOR_10_DEPARTMENTS : selectedFloor === '5' ? FLOOR_5_DEPARTMENTS : FLOOR_14_DEPARTMENTS).map(dept => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
+            </Select>
+          {showDeptError && (
             <div className="text-red-500 text-xs mt-1">Пожалуйста, выберите этаж и отдел</div>
           )}
-        </div>
+        </div>}
         <div className="flex flex-col">
           <Input
             label="Дата доставки еды"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useTheme } from '../theme/ThemeContext';
 import type { ColorPalette } from '../theme/palettes';
 
@@ -11,9 +11,27 @@ const ThemeSelector: React.FC = () => {
   const { palette, paletteId, setPalette, palettes } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
 
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setIsOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [isOpen]);
+
   return (
-    <div className="relative">
+    <div ref={root} className="theme-picker relative" onBlur={e => {
+      if (!e.currentTarget.contains(e.relatedTarget)) setIsOpen(false);
+    }} onKeyDown={e => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+        root.current?.querySelector('button')?.focus();
+      }
+    }}>
       <button
+        aria-label={'Цветовая тема · ' + palette.name}
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2 px-3 py-1.5 rounded border border-[var(--color-border)] bg-[var(--color-card-bg)] hover:bg-[var(--color-background)] transition-colors"

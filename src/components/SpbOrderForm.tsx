@@ -234,10 +234,7 @@ const SpbOrderForm: React.FC<OrderFormProps> = ({
       setShowNameError(true);
       hasError = true;
     }
-    let departmentValue = localDepartment;
-    if (departmentValue === '' && addressLabel) {
-      departmentValue = addressLabel;
-    }
+    const departmentValue = addressLabel || localDepartment;
     if (!departmentValue) {
       setShowDeptError(true);
       hasError = true;
@@ -268,7 +265,7 @@ const SpbOrderForm: React.FC<OrderFormProps> = ({
 
   if (isLoadingMenu) {
     return (
-      <section aria-labelledby="order-form-title" className="bg-white p-6 md:p-8 rounded-lg shadow-lg space-y-8 border border-neutral-200">
+      <section aria-labelledby="order-form-title" className="space-y-6">
         <div className="text-center py-8">
           <div className="text-gray-500">Загрузка меню...</div>
         </div>
@@ -277,9 +274,9 @@ const SpbOrderForm: React.FC<OrderFormProps> = ({
   }
 
   return (
-    <section aria-labelledby="order-form-title" className="bg-white p-6 md:p-8 rounded-lg shadow-lg space-y-8 border border-neutral-200">
+    <section aria-labelledby="order-form-title" className="space-y-6">
       <div className="mb-6">
-        <h2 id="order-form-title" className="text-3xl font-bold text-black">Создать новый заказ</h2>
+        <h2 id="order-form-title" className="text-3xl font-bold text-black">Новый заказ</h2>
         {currentPeriodName && (
           <p className="text-sm text-gray-600 mt-1">
             Актуальное меню: {currentPeriodName}
@@ -291,7 +288,7 @@ const SpbOrderForm: React.FC<OrderFormProps> = ({
         </details>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className={`grid grid-cols-1 gap-6 ${!addressLabel ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
         <div className="flex flex-col">
           <Input
             label="Имя сотрудника"
@@ -314,18 +311,7 @@ const SpbOrderForm: React.FC<OrderFormProps> = ({
           )}
         </div>
 
-        <div className="flex flex-col">
-          {addressLabel ? (
-            <Input
-              label="Кофейня"
-              id="department"
-              name="department"
-              value={addressLabel}
-              disabled
-              readOnly
-              className="bg-neutral-100 cursor-not-allowed"
-            />
-          ) : (
+        {!addressLabel && <div className="flex flex-col">
             <Input
               label="Отдел"
               id="department"
@@ -338,11 +324,10 @@ const SpbOrderForm: React.FC<OrderFormProps> = ({
               placeholder="Например, Маркетинг"
               className={showDeptError ? 'border-red-500 ring-2 ring-red-400' : ''}
             />
-          )}
-          {showDeptError && !addressLabel && (
+          {showDeptError && (
             <div className="text-red-500 text-xs mt-1">Пожалуйста, введите отдел</div>
           )}
-        </div>
+        </div>}
 
         <div className="flex flex-col">
           <Input
