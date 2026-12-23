@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <g id="moon">
+      <path fill="#9c9bff" d="M-2-12A13 13 0 1 0 12 4 11 11 0 0 1-2-12Z"/>
+      <path fill="#d9d4ff" d="M7-13 8.6-9.6 12-8 8.6-6.4 7-3 5.4-6.4 2-8 5.4-9.6Z"/>
+      <circle cx="14" cy="-2" r="1.5" fill="#b9afff"/>
+    </g>
+  </defs>
+  <g opacity=".15">
+    <use href="#moon" x="24" y="24"/>
+    <use href="#moon" x="168" y="72"/>
+    <use href="#moon" x="72" y="120"/>
+    <use href="#moon" x="216" y="168"/>
+    <use href="#moon" x="120" y="216"/>
+  </g>
+</svg>

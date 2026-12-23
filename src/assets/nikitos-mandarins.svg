@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <g id="fruit" transform="rotate(-18)">
+      <path fill="#f17420" d="M0-7C-7-10-13-5-13 2S-7 13 0 13 13 9 13 2 7-10 0-7Z"/>
+      <path fill="#40634b" d="M0-8Q3-16 13-13 9-5 0-8Z"/>
+      <path fill="none" stroke="#40634b" stroke-width="2" stroke-linecap="round" d="M0-6Q0-10-3-13"/>
+      <path fill="none" stroke="#fff1d2" stroke-width="2.4" stroke-linecap="round" d="M-9 2Q-9-2-6-3"/>
+    </g>
+  </defs>
+  <g opacity=".16">
+    <use href="#fruit" x="24" y="24"/>
+    <use href="#fruit" x="168" y="72"/>
+    <use href="#fruit" x="72" y="120"/>
+    <use href="#fruit" x="216" y="168"/>
+    <use href="#fruit" x="120" y="216"/>
+  </g>
+</svg>

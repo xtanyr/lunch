@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <path id="wing" d="M-2 5C-3-7-14-9-13 0Q-13 4-9 5C-11-1-5-2-4 5ZM-4 7Q-5 10-9 9-6 14-2 7Z"/>
+    <g id="lily" fill="#702d43" transform="rotate(-15)">
+      <path d="M0-15C-9-5-2-4-1 5H1C2-4 9-5 0-15ZM-1 7L-3 11 0 15 3 11 1 7Z"/>
+      <use href="#wing"/>
+      <use href="#wing" transform="scale(-1 1)"/>
+      <rect x="-6" y="5" width="12" height="2" rx="1" fill="#747a89"/>
+    </g>
+  </defs>
+  <g opacity=".12">
+    <use href="#lily" x="24" y="24"/>
+    <use href="#lily" x="168" y="72"/>
+    <use href="#lily" x="72" y="120"/>
+    <use href="#lily" x="216" y="168"/>
+    <use href="#lily" x="120" y="216"/>
+  </g>
+</svg>

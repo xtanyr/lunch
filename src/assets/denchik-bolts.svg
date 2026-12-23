@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <g id="bolt" transform="rotate(8)">
+      <path fill="#568aff" d="M-1-14H9L2-3H10L-6 15-2 2H-10Z"/>
+      <path fill="#91b3ff" d="M2-3H10L-6 15Z"/>
+      <path fill="none" stroke="#568aff" stroke-linecap="round" stroke-width="2" d="M-12-4L-8-11M8 5L4 10"/>
+    </g>
+  </defs>
+  <g opacity=".17">
+    <use href="#bolt" x="24" y="24"/>
+    <use href="#bolt" x="168" y="72"/>
+    <use href="#bolt" x="72" y="120"/>
+    <use href="#bolt" x="216" y="168"/>
+    <use href="#bolt" x="120" y="216"/>
+  </g>
+</svg>

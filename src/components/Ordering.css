@@ -9,11 +9,16 @@
   --link: var(--action);
   color: var(--ink);
   background: var(--page);
+  background-size: clamp(200px, 52vw, 260px);
   overflow-wrap: anywhere;
 }
+.ordering[data-theme="sparxie"] { background-image: url('../assets/sparxie-sparks.svg'); }
+.ordering[data-theme="dark"] { background-image: url('../assets/dark-moons.svg'); }
+.ordering[data-theme="denchik-tema"] { background-image: url('../assets/denchik-bolts.svg'); }
 .ordering[data-theme="andre"] {
   --action: var(--color-primary); --page: var(--color-background); --quiet: var(--color-text-secondary);
   --wine-light: #efdee3; --wine-pastel: #d5a1af; --wine-ink: #431528;
+  background-image: url('../assets/andre-lilies.svg');
 }
 .ordering[data-theme="andre"] .site-header { background: var(--action) !important; }
 .ordering[data-theme="andre"] .site-header :is(h1, a, .order-home) { color: white !important; }
@@ -45,9 +50,11 @@
   --action: var(--color-primary); --link: var(--color-accent);
   --page: var(--color-background); --quiet: var(--color-text-secondary); --tint: #ffdeed;
   background-image: url('../assets/march-blossoms.svg');
-  background-size: clamp(200px, 52vw, 260px);
 }
-.ordering[data-theme="redhead-nikitos"] { --action: #88472d; --page: var(--color-background); --quiet: var(--color-text-secondary); }
+.ordering[data-theme="redhead-nikitos"] {
+  --action: #88472d; --page: var(--color-background); --quiet: var(--color-text-secondary);
+  background-image: url('../assets/nikitos-mandarins.svg');
+}
 .ordering:is([data-theme="dark"],[data-theme="denchik-tema"]) {
   --action: #4459c4; --link: #afbfff; --page: var(--color-background);
   --quiet: #b7c1d3; --line: #444956; --tint: #303753; color-scheme: dark;
