@@ -15,7 +15,7 @@
   --accent: var(--color-primary); --wash: #f5e9ed; --canvas: var(--color-background);
   --line: var(--color-border); --muted: var(--color-text-secondary);
 }
-.omsk-admin[data-theme="march7th"] { --accent: #a42b61; --wash: #fff0f6; }
+.omsk-admin[data-theme="march7th"] { --accent: var(--color-accent); --wash: #ffe4f0; }
 .omsk-admin[data-theme="redhead-nikitos"],
 .omsk-admin[data-theme="denchik-tema"] {
   --canvas: var(--color-background);

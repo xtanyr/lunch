@@ -41,7 +41,12 @@
   --link: var(--wine-ink); --quiet: var(--wine-ink);
   background: var(--wine-pastel); box-shadow: inset 0 0 0 2px var(--action);
 }
-.ordering[data-theme="march7th"] { --action: #ad315f; --page: #fff6fa; --quiet: #675465; }
+.ordering[data-theme="march7th"] {
+  --action: var(--color-primary); --link: var(--color-accent);
+  --page: var(--color-background); --quiet: var(--color-text-secondary); --tint: #ffdeed;
+  background-image: url('../assets/march-blossoms.svg');
+  background-size: clamp(200px, 52vw, 260px);
+}
 .ordering[data-theme="redhead-nikitos"] { --action: #88472d; --page: var(--color-background); --quiet: var(--color-text-secondary); }
 .ordering:is([data-theme="dark"],[data-theme="denchik-tema"]) {
   --action: #4459c4; --link: #afbfff; --page: var(--color-background);

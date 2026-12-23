@@ -36,13 +36,13 @@ export const PALETTES: ColorPalette[] = [
     id: 'march7th',
     name: 'March 7th',
     colors: {
-      primary: '#F687B3',      // Pink
+      primary: '#CA296B',      // Rose pink
       secondary: '#FFFFFF',    // White
-      background: '#FDF2F8',   // Very light pink
+      background: '#FFEDF5',   // Very light pink
       text: '#2D3748',         // Dark gray
-      textSecondary: '#718096', // Gray
-      accent: '#F687B3',       // Pink
-      border: '#FBCFE8',       // Light pink
+      textSecondary: '#675465',
+      accent: '#B51B59',
+      border: '#F8B5D5',       // Light pink
       cardBg: '#FFFFFF',       // White
     },
   },
