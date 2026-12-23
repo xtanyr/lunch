@@ -3,7 +3,8 @@ import { useTheme } from '../theme/ThemeContext';
 import type { ColorPalette } from '../theme/palettes';
 
 function swatch(palette: ColorPalette) {
-  const { primary, background, accent } = palette.colors;
+  const { primary, secondary, background, accent } = palette.colors;
+  if (palette.id === 'andre') return `linear-gradient(90deg, ${primary} 50%, ${secondary} 50%)`;
   return palette.omskOnly ? `linear-gradient(90deg, ${background} 50%, ${accent} 50%)` : primary;
 }
 

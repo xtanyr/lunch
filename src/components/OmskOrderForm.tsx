@@ -1298,7 +1298,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
         <button
           type="button"
           onClick={handleQuickReorder}
-          className="w-full py-3 rounded-lg font-semibold border-2 transition-all hover:opacity-90"
+          className="order-repeat w-full py-3 rounded-lg font-semibold border-2 transition-all hover:opacity-90"
           style={{
             borderColor: palette.colors.primary,
             color: palette.colors.primary,

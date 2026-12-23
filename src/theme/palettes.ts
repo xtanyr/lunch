@@ -94,6 +94,21 @@ export const OMSK_PALETTES: ColorPalette[] = [
       cardBg: '#161A21',
     },
   },
+  {
+    id: 'andre',
+    name: 'André',
+    omskOnly: true,
+    colors: {
+      primary: '#702D43',
+      secondary: '#A9ADB5',
+      background: '#F2F3F5',
+      text: '#2C2228',
+      textSecondary: '#413640',
+      accent: '#702D43',
+      border: '#A9ADB5',
+      cardBg: '#FFFFFF',
+    },
+  },
 ];
 
 export const getPalette = (id: string): ColorPalette => {

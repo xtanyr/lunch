@@ -388,7 +388,7 @@ const OmskApp: React.FC = () => {
             <div className="text-center p-4" style={{ color: palette.colors.textSecondary }}>Нет заказов на эту дату</div>
           ) : (
             <div>
-              <div className="text-sm mb-3" style={{ color: palette.colors.textSecondary }}>
+              <div className="text-xs mb-2" style={{ color: palette.colors.textSecondary }}>
                 Показано {ordersForSelectedDate.length} из {allOrders.length} заказов
               </div>
               {ordersForSelectedDate.map((order: EmployeeOrder) => (
@@ -397,24 +397,27 @@ const OmskApp: React.FC = () => {
                   className="order-row"
                 >
                   <div>
-                    <div className="font-semibold" style={{ color: palette.colors.text }}>{order.employeeName}</div>
-                    <div className="text-sm" style={{ color: palette.colors.textSecondary }}>{order.department}</div>
-                    <div className="text-xs" style={{ color: palette.colors.textSecondary }}>
-                      <div>Дата заказа: {order.orderDate}</div>
-                      <div>Время заказа: {order.timestamp ? new Date(order.timestamp).toLocaleTimeString('ru-RU', { 
-                        hour: '2-digit', 
-                        minute: '2-digit' 
-                      }) : ''}</div>
+                    <div>
+                      <div className="order-person">
+                        <strong>{order.employeeName}</strong>
+                        {order.department && <span>{order.department}</span>}
+                      </div>
+                      <div className="order-when">
+                        На <time dateTime={order.orderDate}>{order.orderDate.split('-').reverse().join('.')}</time>
+                        {order.timestamp && <> · Оформлен в {new Date(order.timestamp).toLocaleTimeString('ru-RU', {
+                          hour: '2-digit', minute: '2-digit',
+                        })}</>}
+                      </div>
                     </div>
-                    <div className="text-sm mt-1" style={{ color: palette.colors.textSecondary }}>
+                    <div className="order-dishes">
                       {order.items?.map((item: any, idx: number) => {
                         const garnishName = item.garnishName || item.garnish;
                         const sauceName = item.sauceName || item.sauce;
                         const shouldCombine = item.garnishInSameBox && garnishName;
                         
                         return (
-                          <div key={item.dishId || idx} className="mb-2">
-                            <div className="font-medium" style={{ color: palette.colors.text }}>
+                          <div key={item.dishId || idx}>
+                            <div className="font-medium">
                               {shouldCombine ? (
                                 <span>{garnishName} + {item.dishName} <span className="text-xs text-gray-500">(вместе)</span></span>
                               ) : (

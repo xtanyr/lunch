@@ -11,6 +11,33 @@
   background: var(--page);
   overflow-wrap: anywhere;
 }
+.ordering[data-theme="andre"] {
+  --action: var(--color-primary); --page: var(--color-background); --quiet: var(--color-text-secondary);
+  --wine-gradient: linear-gradient(112deg, #933c5c, var(--action) 48%, #431528);
+}
+.ordering[data-theme="andre"] .site-header { background: var(--action) !important; }
+.ordering[data-theme="andre"] .site-header :is(h1, a, .order-home) { color: white !important; }
+.ordering[data-theme="andre"] .site-header :is(a, .order-home):hover { text-decoration: underline; }
+.ordering[data-theme="andre"] .site-header :is(a, .order-home, .theme-picker > button):focus-visible { outline-color: white; }
+.ordering[data-theme="andre"] :is(h2, .order-menu h3) { color: var(--action) !important; }
+.ordering[data-theme="andre"] :is(.office-button[aria-pressed=true], .office-button[aria-pressed=false] + .order-select .os-trigger) {
+  background: var(--action); color: white; border-color: var(--action);
+}
+.ordering[data-theme="andre"] .order-new button:disabled.text-white { color: var(--ink); }
+.ordering[data-theme="andre"] .order-new button:enabled.text-white {
+  background-image: var(--wine-gradient) !important;
+}
+.ordering[data-theme="andre"] .order-menu .grid button:enabled,
+.ordering[data-theme="andre"] .order-repeat {
+  background-image: linear-gradient(115deg, rgb(112 45 67 / 5%), rgb(112 45 67 / 23%));
+}
+.ordering[data-theme="andre"] .order-menu .grid button:enabled > .font-medium,
+.ordering[data-theme="andre"] .order-dishes .font-medium { color: var(--link); font-weight: 600; }
+.ordering[data-theme="andre"] .order-menu .grid button:enabled .text-xs { color: var(--quiet) !important; }
+.ordering[data-theme="andre"] .order-menu .grid button:enabled[aria-pressed=true] {
+  --link: white; --quiet: white;
+  background: var(--wine-gradient); box-shadow: none; outline-color: var(--action);
+}
 .ordering[data-theme="march7th"] { --action: #ad315f; --page: #fff6fa; --quiet: #675465; }
 .ordering[data-theme="redhead-nikitos"] { --action: #88472d; --page: var(--color-background); --quiet: var(--color-text-secondary); }
 .ordering:is([data-theme="dark"],[data-theme="denchik-tema"]) {
@@ -80,11 +107,21 @@
 .order-row { display: flex; align-items: flex-start; gap: 12px; padding-block: 16px; border-top: 1px solid var(--line); }
 .order-row > div { min-width: 0; flex: 1; }
 .order-row > button { min-height: 44px; min-width: 44px; }
+.omsk-order .order-row { padding-block: 11px; color: var(--quiet); font-size: 13px; line-height: 1.35; }
+.order-person { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }
+.order-person strong { color: var(--ink); font-size: 15px; }
+.order-when { font-size: 12px; margin-top: 1px; }
+.order-dishes { margin-top: 6px; }
+.order-dishes > div + div { margin-top: 7px; }
+.order-dishes .mt-1 { margin-top: 2px; }
+.order-dishes .font-medium { color: var(--ink); }
 .order-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 @media (min-width: 1050px) {
   .order-fields:has(.order-dept) { grid-template-columns: 1.25fr .7fr 1fr 1.55fr; }
   .order-row > div { display: grid; grid-template-columns: minmax(200px, 26%) 1fr; column-gap: 22px; }
-  .omsk-order .order-row > div > :last-child, .spb-order .order-row > div > :nth-child(3) { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; }
+  .omsk-order .order-row > div { align-items: start; }
+  .order-dishes { margin-top: 0; }
+  .spb-order .order-row > div > :nth-child(3) { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; }
 }
 .order-fields > div, .ordering .grid > * { min-width: 0; }
 .order-fields label, .order-fields > div > span { display: block; font-size: 14px; font-weight: 500; margin-bottom: 5px; }

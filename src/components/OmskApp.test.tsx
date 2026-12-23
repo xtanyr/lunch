@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../theme/ThemeContext';
 import OmskApp from './OmskApp';
+import ThemeSelector from './ThemeSelector';
 
 vi.mock('./OmskOrderForm', () => ({ default: () => null }));
 
@@ -53,6 +54,9 @@ it('keeps the latest café orders below the form when a previous response arrive
     ));
     const results = container.querySelector('.order-new + #orders .order-results')!;
     expect(results.textContent).toContain('Иван');
+    const orderDate = container.querySelector<HTMLInputElement>('#orders input[type=date]')!.value;
+    expect(results.querySelector('time')?.dateTime).toBe(orderDate);
+    expect(results.querySelector('time')?.textContent).toBe(orderDate.split('-').reverse().join('.'));
     await select('Фильтр по отделу', 'Бухгалтерия');
     await select('Кофейня', 'Мега');
     expect(results.textContent).not.toContain('Иван');
@@ -69,6 +73,38 @@ it('keeps the latest café orders below the form when a previous response arrive
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('remembers André for Omsk without changing the shared theme', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  localStorage.setItem('omsk_theme_id', 'march7th');
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const render = (omsk: boolean, key: string) => act(async () => root.render(
+    <ThemeProvider key={key} omsk={omsk}><ThemeSelector /></ThemeProvider>
+  ));
+  const open = () => act(async () => container.querySelector('button')!.click());
+  try {
+    await render(true, 'omsk');
+    await open();
+    const andre = [...container.querySelectorAll('button')].find(button => button.textContent === 'André')!;
+    await act(async () => andre.click());
+    expect(localStorage.getItem('lunch_theme_omsk')).toBe('andre');
+    expect(localStorage.getItem('omsk_theme_id')).toBe('march7th');
+    await render(true, 'revisit');
+    expect(container.textContent).toBe('André');
+    const style = document.documentElement.style;
+    expect(style.getPropertyValue('--color-primary')).toBe('#702D43');
+    expect(style.getPropertyValue('--color-secondary')).toBe('#A9ADB5');
+    await render(false, 'samara');
+    expect(container.textContent).toBe('March 7th');
+    await open();
+    expect(container.textContent).not.toContain('André');
+  } finally {
+    await act(async () => root.unmount());
     localStorage.clear();
     vi.unstubAllGlobals();
   }
