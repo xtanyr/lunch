@@ -13,7 +13,7 @@
 }
 .ordering[data-theme="andre"] {
   --action: var(--color-primary); --page: var(--color-background); --quiet: var(--color-text-secondary);
-  --wine-gradient: linear-gradient(112deg, #933c5c, var(--action) 48%, #431528);
+  --wine-light: #efdee3; --wine-pastel: #d5a1af; --wine-ink: #431528;
 }
 .ordering[data-theme="andre"] .site-header { background: var(--action) !important; }
 .ordering[data-theme="andre"] .site-header :is(h1, a, .order-home) { color: white !important; }
@@ -25,18 +25,21 @@
 }
 .ordering[data-theme="andre"] .order-new button:disabled.text-white { color: var(--ink); }
 .ordering[data-theme="andre"] .order-new button:enabled.text-white {
-  background-image: var(--wine-gradient) !important;
+  background: var(--wine-pastel) !important; color: var(--wine-ink);
 }
 .ordering[data-theme="andre"] .order-menu .grid button:enabled,
 .ordering[data-theme="andre"] .order-repeat {
-  background-image: linear-gradient(115deg, rgb(112 45 67 / 5%), rgb(112 45 67 / 23%));
+  background: var(--wine-light);
+}
+.ordering[data-theme="andre"] .order-menu .grid button:enabled:hover {
+  background: #e7cbd3;
 }
 .ordering[data-theme="andre"] .order-menu .grid button:enabled > .font-medium,
 .ordering[data-theme="andre"] .order-dishes .font-medium { color: var(--link); font-weight: 600; }
 .ordering[data-theme="andre"] .order-menu .grid button:enabled .text-xs { color: var(--quiet) !important; }
 .ordering[data-theme="andre"] .order-menu .grid button:enabled[aria-pressed=true] {
-  --link: white; --quiet: white;
-  background: var(--wine-gradient); box-shadow: none; outline-color: var(--action);
+  --link: var(--wine-ink); --quiet: var(--wine-ink);
+  background: var(--wine-pastel); box-shadow: inset 0 0 0 2px var(--action);
 }
 .ordering[data-theme="march7th"] { --action: #ad315f; --page: #fff6fa; --quiet: #675465; }
 .ordering[data-theme="redhead-nikitos"] { --action: #88472d; --page: var(--color-background); --quiet: var(--color-text-secondary); }
@@ -127,6 +130,7 @@
 .order-fields label, .order-fields > div > span { display: block; font-size: 14px; font-weight: 500; margin-bottom: 5px; }
 .order-menu > div:first-child > button { min-height: 44px; }
 .ordering .order-new button:not(:disabled).text-white { background: var(--action) !important; }
+.order-repeat { background: transparent; }
 .ordering .order-new button:disabled.text-white { background: var(--line) !important; opacity: 1; color: var(--quiet); }
 .ordering .order-menu > div:first-child > button { color: var(--link) !important; padding: 8px 0; gap: 10px; }
 .ordering .order-menu .grid { grid-template-columns: repeat(auto-fill,minmax(min(260px,100%),1fr)); gap: 12px; }

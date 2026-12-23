@@ -1301,8 +1301,7 @@ const OmskOrderForm: React.FC<OmskOrderFormProps> = ({
           className="order-repeat w-full py-3 rounded-lg font-semibold border-2 transition-all hover:opacity-90"
           style={{
             borderColor: palette.colors.primary,
-            color: palette.colors.primary,
-            backgroundColor: 'transparent'
+            color: palette.colors.primary
           }}
         >
           Повторить заказ ({savedOrder.items.length} {savedOrder.items.length === 1 ? 'блюдо' : savedOrder.items.length <= 4 ? 'блюда' : 'блюд'})
